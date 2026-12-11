@@ -16,13 +16,15 @@ from .parallel import run_all
 FloatArray = NDArray[np.float32]
 
 # Escalas del AO (× ancho de hilo) y su peso.
-AO_SIGMAS: tuple[float, ...] = (0.5, 1.0, 2.0)
-AO_WEIGHTS: tuple[float, ...] = (0.5, 0.3, 0.2)
+AO_SIGMAS: tuple[float, ...] = (1.0, 2.0, 4.0)
+AO_WEIGHTS: tuple[float, ...] = (0.35, 0.35, 0.3)
 # Oscurecimiento extra en los puntos de aguja y en las fronteras entre puntadas.
 END_AO = 0.9
-EDGE_AO = 0.55
+EDGE_AO = 0.3
 # Oclusión de las partes bajas del arco de la puntada, por unidad de arqueo relativo.
 ARCH_AO = 0.5
+# Anchura (× ancho de hilo) del difuminado de las fronteras entre puntadas.
+EDGE_BLUR_WIDTHS = 0.15
 # Alcance del oscurecimiento por giro, como fracción de la longitud de la puntada.
 TURN_REACH = 0.4
 # Autosombra: número de pasos y alcance del rayo (× ancho de hilo).
@@ -32,6 +34,8 @@ SHADOW_REACH_WIDTHS = 3.0
 SHADOW_SOFT_HEIGHT = 0.35
 # Sombra proyectada sobre el fondo: altura a la que se supone el bordado (mm).
 DROP_SHADOW_HEIGHT_MM = 0.6
+# Por encima de este sigma (px) los desenfoques del AO se calculan a resolución reducida.
+BLUR_DOWNSAMPLE_SIGMA = 4.0
 
 
 def _shifted(arr: FloatArray, dy: int, dx: int) -> FloatArray:
@@ -48,13 +52,43 @@ def _shifted(arr: FloatArray, dy: int, dx: int) -> FloatArray:
     return out
 
 
+def _gaussian_fast(arr: FloatArray, sigma: float) -> FloatArray:
+    """Desenfoque gaussiano; con sigma grande se hace a resolución reducida.
+
+    Para `sigma > BLUR_DOWNSAMPLE_SIGMA` px se promedia en bloques de `f × f`
+    (`f = sigma // BLUR_DOWNSAMPLE_SIGMA`), se desenfoca con `sigma / f` y se vuelve a
+    la resolución original con interpolación bilineal. El error es despreciable frente
+    al propio radio del desenfoque y el coste baja en `f²`.
+    """
+    f = int(sigma // BLUR_DOWNSAMPLE_SIGMA)
+    if f < 2:
+        return ndimage.gaussian_filter(arr, sigma, mode="nearest", truncate=2.5)
+    h, w = arr.shape
+    hp, wp = -(-h // f) * f, -(-w // f) * f
+    padded = np.pad(arr, ((0, hp - h), (0, wp - w)), mode="edge")
+    small = padded.reshape(hp // f, f, wp // f, f).mean(axis=(1, 3), dtype=np.float32)
+    small = ndimage.gaussian_filter(small, sigma / f, mode="nearest", truncate=2.5)
+    # Centros de bloque: el píxel y de la imagen cae en (y + 0.5) / f − 0.5 de `small`.
+    ys = (np.arange(h, dtype=np.float32) + 0.5) / f - 0.5
+    xs = (np.arange(w, dtype=np.float32) + 0.5) / f - 0.5
+    y0 = np.clip(np.floor(ys).astype(np.int64), 0, small.shape[0] - 1)
+    x0 = np.clip(np.floor(xs).astype(np.int64), 0, small.shape[1] - 1)
+    y1 = np.minimum(y0 + 1, small.shape[0] - 1)
+    x1 = np.minimum(x0 + 1, small.shape[1] - 1)
+    fy = np.clip(ys - y0, 0.0, 1.0)[:, None].astype(np.float32)
+    fx = np.clip(xs - x0, 0.0, 1.0)[None, :].astype(np.float32)
+    top = small[y0][:, x0] * (1.0 - fx) + small[y0][:, x1] * fx
+    bot = small[y1][:, x0] * (1.0 - fx) + small[y1][:, x1] * fx
+    return (top * (1.0 - fy) + bot * fy).astype(np.float32)
+
+
 def ambient_occlusion(
     gb: GBuffer, lengths_mm: NDArray[np.float32], opts: RenderOptions
 ) -> FloatArray:
     """AO multiescala del heightfield más oscurecimiento de extremos y fronteras.
 
     `ao = clip(1 − ao_strength · (Σ wᵢ · max(0, gauss(h, σᵢ) − h) / thread_h
-    + END_AO · extremo + ARCH_AO · arco + EDGE_AO · frontera), 0, 1)` con σᵢ ∈ {0.5, 1, 2} × ancho
+    + END_AO · extremo + ARCH_AO · arco + EDGE_AO · frontera), 0, 1)` con σᵢ ∈ {1, 2, 4} × ancho
     de hilo. `extremo` vale 1 en el punto de aguja (`u` = 0 o L) y cae a 0 en
     `taper_length`; `arco = (loft/thread_h) · (1 − sin(π·u/L)^q)` oscurece las
     partes bajas del arco de la puntada; `frontera` marca los píxeles donde cambia `stitch_id`.
@@ -64,7 +98,7 @@ def ambient_occlusion(
     h = gb.height
 
     def scale_term(sigma: float, weight: float) -> FloatArray:
-        blurred = ndimage.gaussian_filter(h, sigma * w_px, mode="nearest", truncate=2.5)
+        blurred = _gaussian_fast(h, sigma * w_px)
         blurred -= h
         np.maximum(blurred, 0.0, out=blurred)
         blurred *= np.float32(weight / thread_h)
@@ -104,7 +138,7 @@ def ambient_occlusion(
     edge[1:, :] += dy
     edge[:-1, :] += dy
     np.minimum(edge, 1.0, out=edge)
-    edge = ndimage.gaussian_filter(edge, max(0.08 * w_px, 0.5), mode="nearest")
+    edge = ndimage.gaussian_filter(edge, max(EDGE_BLUR_WIDTHS * w_px, 0.5), mode="nearest")
     occl += np.float32(EDGE_AO) * edge
 
     ao = 1.0 - np.float32(opts.ao_strength) * occl

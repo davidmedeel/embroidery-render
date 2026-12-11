@@ -81,6 +81,34 @@ como ruido para SSIM. Los valores se eligieron a mano con las comparaciones ampl
 optimizador. En la referencia del dragón la captura está desplazada unos píxeles por zonas y el
 SSIM por ventanas no es fiable; se usó solo para comparar a ojo.
 
+## Acabado más suave (revisión general del sombreado)
+
+Cuatro cambios generales, no ligados a ningún diseño:
+
+- **Tatami sin rayas largas.** Los buffers intermedios mostraron que las rayas oscuras entre filas
+  venían de la oclusión ambiental y del relieve: cada fila se apoya en parte sobre la anterior, la
+  altura sube en escalera y la AO a escala fina pintaba filas alternas en negro. Las escalas de la
+  AO pasan de {0,5; 1; 2} a {1; 2; 4} anchos de hilo y el relieve se calcula con un desenfoque de
+  0,5 anchos de hilo (antes 0,35): siguen marcando capas y bordes, pero no el escalón entre filas.
+  El surco entre hilos baja a 0,3 con una rampa más ancha. A cambio se añade `needle_dip`: un hueco
+  oscuro con forma de huso donde una puntada continúa recta en la siguiente. En el tatami esos
+  extremos están desfasados entre filas y dibujan el patrón escalonado.
+- **Satén sedoso.** El surco y la estría de torsión se atenúan un 60 % y un 70 % en puntadas que
+  invierten el sentido en los dos extremos. La frontera entre puntadas pesa menos en la AO
+  (`EDGE_AO` 0,55 → 0,3, difuminado 0,08 → 0,15 anchos de hilo). El arco sube a `loft` 0,65 y el
+  lóbulo especular se ensancha (`spec_across` 2,5 → 1,8, `gloss` 3,98 → 3,3).
+- **Hilos claros con volumen.** Antes se recortaba la luz a 1: en el coche el 5,4 % de los píxeles
+  bordados salía blanco puro (Wilcom: 0,2 %). Ahora un hombro tonal (`highlight_shoulder` 0,7)
+  comprime suavemente la luz lineal por encima de 0,7 sin llegar a recortar. Blanco puro: coche
+  1,1 %, dragón 0,6 %, Nike 0,2 %.
+- **Menos micro-contraste.** Además de lo anterior, la normal del cilindro se evalúa hasta
+  |v| = 0,88 (antes 0,92), lo que suaviza los bordes de cada hilo, y la estría de torsión usa un
+  exponente 4 (antes 6), con líneas más anchas y blandas.
+
+Objetivo en las ventanas de calibración, antes → después: diseño A 0,737 → 0,748, Nike
+0,653 → 0,620, coche 0,550 → 0,479. Mejoran Nike y el coche; el diseño A empeora un poco porque su
+referencia tiene más detalle fino que el render (HF 0,68).
+
 ## Decisiones para no sobreajustar
 
 - El optimizador tiende a adelgazar el hilo (0,31–0,35 mm): sube el SSIM, pero los bordes de las

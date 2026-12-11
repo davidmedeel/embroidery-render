@@ -90,7 +90,7 @@ STAGES: tuple[tuple[str, tuple[Param, ...]], ...] = (
     ("torsión", (Param("twist_freq", 1.0, 5.0), Param("twist_depth", 0.0, 0.6))),
     (
         "relieve",
-        (Param("loft", 0.0, 0.6), Param("loft_shape", 1.0, 2.0), Param("taper_length", 0.1, 1.0)),
+        (Param("loft", 0.0, 0.8), Param("loft_shape", 1.0, 2.0), Param("taper_length", 0.1, 1.0)),
     ),
     ("empaquetado", (Param("packing", 0.0, 1.0), Param("relief_strength", 0.0, 2.0))),
     (

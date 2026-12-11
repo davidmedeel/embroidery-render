@@ -19,10 +19,10 @@ from .parallel import run_all
 FloatArray = NDArray[np.float32]
 
 # |v| máximo al evaluar la normal del cilindro: evita pendientes infinitas en el borde.
-CYLINDER_V_LIMIT = 0.92
+CYLINDER_V_LIMIT = 0.88
 # El relieve macro se obtiene del height buffer suavizado con este sigma (× ancho
 # de hilo) para no contar dos veces el perfil del cilindro, que ya es analítico.
-RELIEF_BLUR_WIDTHS = 0.35
+RELIEF_BLUR_WIDTHS = 0.5
 # Lóbulo secundario (TRT simplificado): desplazamiento a lo largo de T, exponente
 # más ancho y pesos relativos de ambos lóbulos.
 SECONDARY_SHIFT = 0.25
@@ -31,17 +31,19 @@ SECONDARY_GLOSS_RATIO = 0.25
 STITCH_JITTER_SHARE = 0.6
 GRAIN_SHARE = 0.9
 GRAIN_BLUR_PX = 0.6
-# Surco entre hilos: empieza a oscurecer a esta fracción de la media anchura visible.
-GROOVE_START = 0.5
+# Surco entre hilos: rampa desde esta fracción de la media anchura visible hasta el borde.
+GROOVE_START = 0.35
 # Exponente de la estría de torsión: cuanto mayor, más fina la línea.
-TWIST_GROOVE_POWER = 6.0
-# Fracción de la estría de torsión que se pierde en puntadas de satén (giro = 1).
+TWIST_GROOVE_POWER = 4.0
+# Fracción del surco y de la estría que se pierde en puntadas de satén (giro = 1).
+SATIN_GROOVE_DAMP = 0.6
 SATIN_TWIST_DAMP = 0.7
-# Valores medios de ambos términos (s uniforme en [0, 1]; fase uniforme). Se divide
-# por `1 − k · media` para que el surco redistribuya la luz sin oscurecer el hilo:
-# las crestas ganan lo que pierden las hendiduras.
-GROOVE_MEAN = (1.0 - GROOVE_START) * (9.0 / 5.0 - 2.0 + 4.0 / 7.0)
-TWIST_GROOVE_MEAN = math.comb(12, 6) / 4.0**6
+# Alcance (mm) del hueco del punto de aguja, medido en el lomo del hilo.
+NEEDLE_REACH_MM = 0.22
+# Valores medios del surco (s uniforme en [0, 1]) y de la estría (fase uniforme). Se
+# divide por `1 − k · media` para redistribuir la luz sin oscurecer el hilo.
+GROOVE_MEAN = 0.5 * (1.0 - GROOVE_START)
+TWIST_GROOVE_MEAN = math.comb(8, 4) / 4.0**4
 
 
 def light_vectors(opts: RenderOptions) -> tuple[FloatArray, FloatArray]:
@@ -236,41 +238,81 @@ def thread_cavity(
     gb: GBuffer,
     opts: RenderOptions,
     turn: FloatArray | None = None,
+    lengths_mm: FloatArray | None = None,
 ) -> FloatArray:
-    """Multiplicador de las hendiduras finas del hilo: surco entre hilos y estrías de torsión.
+    """Multiplicador de las hendiduras finas del hilo.
 
-    * Surco: `1 − groove · smoothstep(GROOVE_START, 1, s)²`, con `s` la posición en la
-      franja visible del hilo (0 en el lomo, 1 en el borde). Es la rendija oscura que
-      separa dos hilos vecinos de un satén o de un tatami.
-    * Torsión: `1 − twist_groove · ((1 + cos φ) / 2)^TWIST_GROOVE_POWER`, con la misma
-      fase `φ` que la torsión de `normals_from`. Dibuja la línea inclinada entre los
-      cabos del hilo retorcido. Con `turn`, se atenúa en `SATIN_TWIST_DAMP · giro medio`:
-      en el satén las referencias muestran el hilo liso y brillante.
+    `giro` es el de cada extremo de la puntada (0 = el hilo sigue recto, como en el
+    tatami; 1 = invierte el sentido, como en el satén); sin `turn` se toma 0.
 
-    Cada término se divide por su valor medio, así que conservan el brillo medio.
+    * Surco entre hilos vecinos: `1 − k · smoothstep(GROOVE_START, 1, s)`, con `s` la
+      posición en la franja visible (0 lomo, 1 borde) y
+      `k = groove · (1 − SATIN_GROOVE_DAMP · giro medio)`. Rampa ancha y suave, y más
+      débil en el satén, que debe leerse como un volumen continuo.
+    * Estría de torsión: `1 − k · ((1 + cos φ) / 2)^TWIST_GROOVE_POWER`, con la fase `φ`
+      de `normals_from` y `k = twist_groove · (1 − SATIN_TWIST_DAMP · giro medio)`.
+    * Punto de aguja (necesita `lengths_mm`): donde una puntada continúa recta en la
+      siguiente (tatami, pespunte) el hilo entra en la tela y deja un hueco en forma de
+      huso: `1 − needle_dip · (1 − giro_extremo) · (1 − smoothstep(d / r))`, con `d` la
+      distancia al extremo y `r = NEEDLE_REACH_MM · (1 + s²)`. Como en el tatami los
+      extremos de filas vecinas están desfasados, dibuja el patrón escalonado.
 
+    Surco y estría se dividen por su media, así que redistribuyen la luz sin oscurecer el
+    hilo; el punto de aguja sí oscurece (es luz que no sale del agujero).
     """
     out = np.ones(gb.height.shape, np.float32)
+    sid = gb.stitch_id
+    if turn is not None:
+        turn_lut = np.concatenate([turn.astype(np.float32), np.zeros((1, 2), np.float32)])
+        mean_turn = turn_lut.mean(axis=1)[sid]
+    else:
+        turn_lut = None
+        mean_turn = np.zeros(gb.height.shape, np.float32)
     if opts.groove > 0.0:
         s = np.clip(
             (gb.strip_pos() - np.float32(GROOVE_START)) / np.float32(1.0 - GROOVE_START), 0.0, 1.0
         )
-        s = s * s * (3.0 - 2.0 * s)
-        out *= (1.0 - np.float32(opts.groove) * s * s) / np.float32(1.0 - opts.groove * GROOVE_MEAN)
+        ramp = s * s * (3.0 - 2.0 * s)
+        k = np.float32(opts.groove) * (1.0 - np.float32(SATIN_GROOVE_DAMP) * mean_turn)
+        out *= (1.0 - k * ramp) / (1.0 - k * np.float32(GROOVE_MEAN))
     if opts.twist_groove > 0.0 and opts.twist_freq != 0.0:
         tan_a = math.tan(math.radians(opts.twist_angle))
         phase = (gb.u_mm + gb.v * np.float32(0.5 * opts.thread_width * tan_a)) * np.float32(
             2.0 * math.pi * opts.twist_freq
         )
         ridge = (0.5 + 0.5 * np.cos(phase)) ** np.float32(TWIST_GROOVE_POWER)
-        amount = np.full(gb.height.shape, opts.twist_groove, np.float32)
-        if turn is not None:
-            # Satén (el hilo invierte el sentido en los dos extremos): estrías más suaves.
-            lut = np.concatenate([turn.astype(np.float32).mean(axis=1), np.zeros(1, np.float32)])
-            amount *= 1.0 - np.float32(SATIN_TWIST_DAMP) * lut[gb.stitch_id]
-        out *= (1.0 - amount * ridge) / (1.0 - amount * np.float32(TWIST_GROOVE_MEAN))
-    out[gb.stitch_id < 0] = 1.0
+        k = np.float32(opts.twist_groove) * (1.0 - np.float32(SATIN_TWIST_DAMP) * mean_turn)
+        out *= (1.0 - k * ridge) / (1.0 - k * np.float32(TWIST_GROOVE_MEAN))
+    if opts.needle_dip > 0.0 and lengths_mm is not None:
+        lut = np.concatenate([lengths_mm.astype(np.float32), np.zeros(1, np.float32)])
+        length = lut[sid]
+        near_start = gb.u_mm <= 0.5 * length
+        d = np.where(near_start, np.abs(gb.u_mm), np.abs(length - gb.u_mm))
+        straight = np.ones(gb.height.shape, np.float32)
+        if turn_lut is not None:
+            straight = 1.0 - np.where(near_start, turn_lut[sid, 0], turn_lut[sid, 1])
+        reach = np.float32(NEEDLE_REACH_MM) * (1.0 + gb.strip_pos() ** 2)
+        t = np.clip(d / reach, 0.0, 1.0)
+        out *= 1.0 - np.float32(opts.needle_dip) * straight * (1.0 - t * t * (3.0 - 2.0 * t))
+    out[sid < 0] = 1.0
     return out
+
+
+def highlight_shoulder(rgb: FloatArray, start: float) -> FloatArray:
+    """Hombro tonal: comprime suavemente la luz por encima de `start` (lineal, in situ).
+
+    `y = x` hasta `start`; por encima, `y = k + (1 − k)·(1 − exp(−(x − k)/(1 − k)))`, que
+    tiende a 1 sin llegar a recortar. Así un hilo blanco conserva el degradado del lomo
+    en vez de quemarse a blanco plano. Con `start ≥ 1` no hace nada (recorte duro).
+    """
+    if start >= 1.0:
+        return rgb
+    k = np.float32(start)
+    span = np.float32(1.0 - start)
+    over = rgb > k
+    x = rgb[over]
+    rgb[over] = k + span * (1.0 - np.exp(-(x - k) / span))
+    return rgb
 
 
 def compose_lighting(

@@ -321,3 +321,31 @@ def test_twist_grooves_are_softer_on_satin() -> None:
     straight = shading.thread_cavity(gb, opts, np.zeros_like(st.turn))
     satin = shading.thread_cavity(gb, opts, np.ones_like(st.turn))
     assert float(satin[inside].std()) < 0.5 * float(straight[inside].std())
+
+
+def test_highlight_shoulder_keeps_gradient_below_white() -> None:
+    from embroidery_renderer import shading
+
+    x = np.linspace(0.0, 3.0, 61, dtype=np.float32)
+    y = shading.highlight_shoulder(x.copy(), 0.7)
+    assert np.array_equal(y[x <= 0.7], x[x <= 0.7])
+    assert float(y.max()) < 1.0
+    assert np.all(np.diff(y) > 0.0)  # sigue habiendo degradado: no recorta
+    same = shading.highlight_shoulder(x.copy(), 1.0)
+    assert np.array_equal(same, x)
+
+
+def test_needle_points_only_on_straight_joints() -> None:
+    from conftest import satin_column
+
+    from embroidery_renderer import shading
+
+    st = extract_stitches(satin_column())
+    opts = RenderOptions(**FAST, groove=0.0, twist_groove=0.0, needle_dip=0.5)
+    tr = geo.compute_transform(st.bounds, opts)
+    gb = geo.rasterize(st, tr, opts)
+    inside = gb.stitch_id >= 0
+    straight = shading.thread_cavity(gb, opts, np.zeros_like(st.turn), st.lengths)
+    reversal = shading.thread_cavity(gb, opts, np.ones_like(st.turn), st.lengths)
+    assert float(straight[inside].min()) < 0.6
+    assert np.all(reversal[inside] == 1.0)

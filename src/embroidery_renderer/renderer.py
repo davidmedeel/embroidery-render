@@ -134,7 +134,7 @@ def render_with_gbuffer(
     t = lap("sombras", t)
 
     variation = shading.thread_variation(gb, stitches.count, options, rng)
-    variation *= shading.thread_cavity(gb, options, stitches.turn)
+    variation *= shading.thread_cavity(gb, options, stitches.turn, lengths)
     rgb = np.empty(gb.shape + (3,), np.float32)
     keep_debug = bool(options.debug_buffers)
     normals = np.empty(gb.shape + (3,), np.float32) if keep_debug else None
@@ -153,6 +153,7 @@ def render_with_gbuffer(
         # La variación de fibra modula toda la luz reflejada (cuerpo y brillo): así
         # también se aprecia en hilos oscuros, donde casi todo es especular.
         lit *= variation[sl][..., None]
+        shading.highlight_shoulder(lit, options.highlight_shoulder)
         rgb[sl] = lit
         if normals is not None and diffuse is not None and spec is not None:
             normals[sl], diffuse[sl], spec[sl] = n, d, s_rgb

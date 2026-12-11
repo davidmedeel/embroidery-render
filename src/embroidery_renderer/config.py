@@ -54,14 +54,22 @@ class RenderOptions:
     thread_noise: float = _opt(
         0.25, "Variación aleatoria de brillo por puntada y por fibra (0 a 1).", cli=False
     )
-    groove: float = _opt(0.6, "Oscurecimiento del surco entre hilos vecinos (0 a 1).")
-    twist_groove: float = _opt(0.55, "Oscurecimiento de las estrías de torsión del hilo (0 a 1).")
+    groove: float = _opt(0.3, "Oscurecimiento del surco entre hilos vecinos (0 a 1).")
+    needle_dip: float = _opt(
+        0.35, "Hueco oscuro en los puntos de aguja de puntadas que siguen rectas (0 a 1)."
+    )
+    twist_groove: float = _opt(0.45, "Oscurecimiento de las estrías de torsión del hilo (0 a 1).")
 
     # --- Material ---------------------------------------------------------------
     shininess: float = _opt(0.154, "Intensidad del especular.")
-    gloss: float = _opt(3.982, "Exponente del lóbulo especular primario.")
+    highlight_shoulder: float = _opt(
+        0.7,
+        "Luz lineal a partir de la cual se comprimen las altas luces (1 = recorte duro).",
+        cli=False,
+    )
+    gloss: float = _opt(3.3, "Exponente del lóbulo especular primario.")
     spec_across: float = _opt(
-        2.5, "Exponente de (N·H) que concentra el brillo en el lomo del hilo.", cli=False
+        1.8, "Exponente de (N·H) que concentra el brillo en el lomo del hilo.", cli=False
     )
     spec_white: float = _opt(0.55, "Peso del lóbulo especular primario (blanco).", cli=False)
     spec_tinted: float = _opt(2.349, "Peso del lóbulo secundario (teñido).", cli=False)
@@ -89,7 +97,7 @@ class RenderOptions:
     max_height: float = _opt(1.2, "Altura máxima acumulada, en mm.", cli=False)
     taper_length: float = _opt(0.563, "Longitud del hundimiento en cada extremo, mm.", cli=False)
     loft: float = _opt(
-        0.592, "Arqueo de la puntada: elevación del centro respecto a los extremos, mm.", cli=False
+        0.65, "Arqueo de la puntada: elevación del centro respecto a los extremos, mm.", cli=False
     )
     loft_shape: float = _opt(
         1.639, "Exponente q del arco sin(π·u/L)^q (1 = arco, 2 = extremos planos).", cli=False
@@ -122,8 +130,12 @@ class RenderOptions:
             raise EmbroideryError("Usa --width o --px-per-mm, no los dos a la vez.")
         if self.thread_width <= 0:
             raise EmbroideryError("--thread-width debe ser mayor que 0.")
-        if not all(0.0 <= x <= 1.0 for x in (self.groove, self.twist_groove)):
-            raise EmbroideryError("--groove y --twist-groove deben estar entre 0 y 1.")
+        if not all(0.0 <= x <= 1.0 for x in (self.groove, self.twist_groove, self.needle_dip)):
+            raise EmbroideryError(
+                "--groove, --twist-groove y --needle-dip deben estar entre 0 y 1."
+            )
+        if not 0.3 <= self.highlight_shoulder <= 1.0:
+            raise EmbroideryError("highlight_shoulder debe estar entre 0.3 y 1.")
         if self.padding < 0:
             raise EmbroideryError("--padding no puede ser negativo.")
         if not 1.0 <= self.light_elevation <= 90.0:
