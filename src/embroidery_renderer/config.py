@@ -45,7 +45,7 @@ class RenderOptions:
     thread_height: float = _opt(
         0.5, "Altura del hilo relativa a su ancho (0.5 = sección circular).", cli=False
     )
-    twist_freq: float = _opt(2.5, "Vueltas de torsión por mm.")
+    twist_freq: float = _opt(1.1, "Vueltas de torsión por mm.")
     twist_depth: float = _opt(0.08, "Amplitud de la torsión, en radianes.")
     twist_angle: float = _opt(30.0, "Ángulo de la torsión respecto al eje, en grados.", cli=False)
     packing: float = _opt(
@@ -55,7 +55,7 @@ class RenderOptions:
         0.25, "Variación aleatoria de brillo por puntada y por fibra (0 a 1).", cli=False
     )
     groove: float = _opt(0.6, "Oscurecimiento del surco entre hilos vecinos (0 a 1).")
-    twist_groove: float = _opt(0.3, "Oscurecimiento de las estrías de torsión del hilo (0 a 1).")
+    twist_groove: float = _opt(0.55, "Oscurecimiento de las estrías de torsión del hilo (0 a 1).")
 
     # --- Material ---------------------------------------------------------------
     shininess: float = _opt(0.154, "Intensidad del especular.")
@@ -122,7 +122,7 @@ class RenderOptions:
             raise EmbroideryError("Usa --width o --px-per-mm, no los dos a la vez.")
         if self.thread_width <= 0:
             raise EmbroideryError("--thread-width debe ser mayor que 0.")
-        if not (0.0 <= self.groove <= 1.0 and 0.0 <= self.twist_groove <= 1.0):
+        if not all(0.0 <= x <= 1.0 for x in (self.groove, self.twist_groove)):
             raise EmbroideryError("--groove y --twist-groove deben estar entre 0 y 1.")
         if self.padding < 0:
             raise EmbroideryError("--padding no puede ser negativo.")

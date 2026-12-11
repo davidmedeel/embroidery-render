@@ -35,6 +35,8 @@ GRAIN_BLUR_PX = 0.6
 GROOVE_START = 0.5
 # Exponente de la estría de torsión: cuanto mayor, más fina la línea.
 TWIST_GROOVE_POWER = 6.0
+# Fracción de la estría de torsión que se pierde en puntadas de satén (giro = 1).
+SATIN_TWIST_DAMP = 0.7
 # Valores medios de ambos términos (s uniforme en [0, 1]; fase uniforme). Se divide
 # por `1 − k · media` para que el surco redistribuya la luz sin oscurecer el hilo:
 # las crestas ganan lo que pierden las hendiduras.
@@ -230,7 +232,11 @@ def thread_variation(
     return np.clip(out, 0.2, 1.8).astype(np.float32)
 
 
-def thread_cavity(gb: GBuffer, opts: RenderOptions) -> FloatArray:
+def thread_cavity(
+    gb: GBuffer,
+    opts: RenderOptions,
+    turn: FloatArray | None = None,
+) -> FloatArray:
     """Multiplicador de las hendiduras finas del hilo: surco entre hilos y estrías de torsión.
 
     * Surco: `1 − groove · smoothstep(GROOVE_START, 1, s)²`, con `s` la posición en la
@@ -238,9 +244,11 @@ def thread_cavity(gb: GBuffer, opts: RenderOptions) -> FloatArray:
       separa dos hilos vecinos de un satén o de un tatami.
     * Torsión: `1 − twist_groove · ((1 + cos φ) / 2)^TWIST_GROOVE_POWER`, con la misma
       fase `φ` que la torsión de `normals_from`. Dibuja la línea inclinada entre los
-      cabos del hilo retorcido.
+      cabos del hilo retorcido. Con `turn`, se atenúa en `SATIN_TWIST_DAMP · giro medio`:
+      en el satén las referencias muestran el hilo liso y brillante.
 
     Cada término se divide por su valor medio, así que conservan el brillo medio.
+
     """
     out = np.ones(gb.height.shape, np.float32)
     if opts.groove > 0.0:
@@ -255,9 +263,12 @@ def thread_cavity(gb: GBuffer, opts: RenderOptions) -> FloatArray:
             2.0 * math.pi * opts.twist_freq
         )
         ridge = (0.5 + 0.5 * np.cos(phase)) ** np.float32(TWIST_GROOVE_POWER)
-        out *= (1.0 - np.float32(opts.twist_groove) * ridge) / np.float32(
-            1.0 - opts.twist_groove * TWIST_GROOVE_MEAN
-        )
+        amount = np.full(gb.height.shape, opts.twist_groove, np.float32)
+        if turn is not None:
+            # Satén (el hilo invierte el sentido en los dos extremos): estrías más suaves.
+            lut = np.concatenate([turn.astype(np.float32).mean(axis=1), np.zeros(1, np.float32)])
+            amount *= 1.0 - np.float32(SATIN_TWIST_DAMP) * lut[gb.stitch_id]
+        out *= (1.0 - amount * ridge) / (1.0 - amount * np.float32(TWIST_GROOVE_MEAN))
     out[gb.stitch_id < 0] = 1.0
     return out
 

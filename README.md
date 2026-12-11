@@ -105,7 +105,7 @@ arguments of `render_file` and the TOML presets are all derived from it.
 ## Performance
 
 `python tools/benchmark.py` renders a synthetic 25,000-stitch design at `--width 1200
---supersample 2`. On the development machine it takes 4.7 s with `numba` (also when limited to
+--supersample 2`. On the development machine it takes 4.8 s with `numba` (also when limited to
 4 threads) and 13 s with the pure NumPy kernel.
 
 ## Tools

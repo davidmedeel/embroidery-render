@@ -64,14 +64,22 @@ líneas inclinadas de la torsión. Se añadió un término de cavidad (`thread_c
 - **`groove`** oscurece el borde de la franja visible de cada hilo (la posición la calcula el
   empaquetado).
 - **`twist_groove`** dibuja la línea entre los cabos del hilo retorcido, con la misma fase que la
-  torsión de las normales; `twist_freq` pasó de 1,27 a 2,5 vueltas/mm.
+  torsión de las normales.
+
+Una cuarta referencia de Wilcom (un diseño con mucho tatami, a 9,4 px/mm) mostró que en el
+tatami Wilcom ve el hilo como «cuentas» de cerca de 1 mm, aunque las puntadas midan 4 mm: es la
+torsión, más espaciada y marcada de lo que se pensaba. Por eso `twist_freq` es 1,1 vueltas/mm y
+`twist_groove` 0,55. En el satén, en cambio, las referencias muestran el hilo liso y brillante: la
+estría se atenúa un 70 % en las puntadas que invierten el sentido en los dos extremos
+(`SATIN_TWIST_DAMP`).
 
 Los dos términos se dividen por su media, así que redistribuyen la luz (crestas más claras,
-rendijas más oscuras) sin oscurecer el hilo. Con `groove` 0,6 y `twist_groove` 0,3 la banda fina
-sube del 70 % al 85 % de Wilcom. En las ventanas de calibración el objetivo mejora en el diseño A
-(0,734 → 0,731) y empeora un poco en Nike (0,627 → 0,639) y en el coche (0,518 → 0,532): a la
-resolución de esas referencias el detalle fino cuenta como ruido para SSIM. Se eligieron a mano
-por la comparación ampliada, no por el optimizador.
+rendijas más oscuras) sin oscurecer el hilo. Con `groove` 0,6 la banda fina del coche sube del 70 %
+al 83 % de Wilcom. En las ventanas de calibración el objetivo empeora algo: diseño A 0,734 → 0,737,
+Nike 0,627 → 0,653, coche 0,518 → 0,550. A la resolución de esas referencias el detalle fino cuenta
+como ruido para SSIM. Los valores se eligieron a mano con las comparaciones ampliadas, no con el
+optimizador. En la referencia del dragón la captura está desplazada unos píxeles por zonas y el
+SSIM por ventanas no es fiable; se usó solo para comparar a ojo.
 
 ## Decisiones para no sobreajustar
 

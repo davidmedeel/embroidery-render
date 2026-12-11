@@ -306,3 +306,18 @@ def test_thread_cavity_darkens_grooves_and_keeps_mean() -> None:
     twist = shading.thread_cavity(gb, opts.replace(groove=0.0, twist_groove=0.5))
     assert float(twist[inside].std()) > 0.05
     assert abs(float(twist[inside].mean()) - 1.0) < 0.1
+
+
+def test_twist_grooves_are_softer_on_satin() -> None:
+    from conftest import satin_column
+
+    from embroidery_renderer import shading
+
+    st = extract_stitches(satin_column())
+    opts = RenderOptions(**FAST, groove=0.0, twist_groove=0.6)
+    tr = geo.compute_transform(st.bounds, opts)
+    gb = geo.rasterize(st, tr, opts)
+    inside = gb.stitch_id >= 0
+    straight = shading.thread_cavity(gb, opts, np.zeros_like(st.turn))
+    satin = shading.thread_cavity(gb, opts, np.ones_like(st.turn))
+    assert float(satin[inside].std()) < 0.5 * float(straight[inside].std())
