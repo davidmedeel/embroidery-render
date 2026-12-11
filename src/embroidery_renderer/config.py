@@ -19,6 +19,10 @@ else:  # pragma: no cover - solo Python 3.10
     import tomli as tomllib
 
 
+# Hilos de traslado más largos que esto (mm) se ocultan si van sobre tela vacía.
+DEFAULT_AUTO_TRIM_MM = 2.5
+
+
 class EmbroideryError(Exception):
     """Error de usuario: formato no soportado, archivo vacío, opciones inválidas..."""
 
@@ -56,29 +60,32 @@ class RenderOptions:
     )
     groove: float = _opt(0.3, "Oscurecimiento del surco entre hilos vecinos (0 a 1).")
     needle_dip: float = _opt(
-        0.35, "Hueco oscuro en los puntos de aguja de puntadas que siguen rectas (0 a 1)."
+        0.5, "Hueco oscuro en los puntos de aguja de puntadas que siguen rectas (0 a 1)."
+    )
+    fill_bead: float = _opt(
+        0.12, "Brillo en el centro de cada puntada de relleno (0 a 0.5).", cli=False
     )
     twist_groove: float = _opt(0.45, "Oscurecimiento de las estrías de torsión del hilo (0 a 1).")
 
     # --- Material ---------------------------------------------------------------
-    shininess: float = _opt(0.154, "Intensidad del especular.")
+    shininess: float = _opt(0.17, "Intensidad del especular.")
     highlight_shoulder: float = _opt(
-        0.7,
+        0.62,
         "Luz lineal a partir de la cual se comprimen las altas luces (1 = recorte duro).",
         cli=False,
     )
-    gloss: float = _opt(3.3, "Exponente del lóbulo especular primario.")
+    gloss: float = _opt(8.0, "Exponente del lóbulo especular primario.")
     spec_across: float = _opt(
         1.8, "Exponente de (N·H) que concentra el brillo en el lomo del hilo.", cli=False
     )
     spec_white: float = _opt(0.55, "Peso del lóbulo especular primario (blanco).", cli=False)
-    spec_tinted: float = _opt(2.349, "Peso del lóbulo secundario (teñido).", cli=False)
-    ambient: float = _opt(0.38, "Luz ambiente.", cli=False)
-    diffuse: float = _opt(1.045, "Coeficiente difuso k_d.", cli=False)
-    wrap: float = _opt(0.242, "Envoltura del Lambert (translucidez de la fibra).", cli=False)
+    spec_tinted: float = _opt(3.2, "Peso del lóbulo secundario (teñido).", cli=False)
+    ambient: float = _opt(0.24, "Luz ambiente.", cli=False)
+    diffuse: float = _opt(1.03, "Coeficiente difuso k_d.", cli=False)
+    wrap: float = _opt(0.32, "Envoltura del Lambert (translucidez de la fibra).", cli=False)
 
     # --- Oclusión y sombras -----------------------------------------------------
-    ao_strength: float = _opt(0.548, "Intensidad de la oclusión ambiental.")
+    ao_strength: float = _opt(0.62, "Intensidad de la oclusión ambiental.")
     shadow_strength: float = _opt(0.955, "Intensidad de la autosombra del relieve.")
     turn_shadow: float = _opt(
         0.044, "Oscurecimiento del extremo donde el hilo invierte el sentido (satén).", cli=False
@@ -110,6 +117,10 @@ class RenderOptions:
     colors: tuple[str, ...] | None = _opt(
         None, 'Paleta que sustituye a la del archivo: "#RRGGBB,#RRGGBB,...".', kind=str
     )
+    auto_trim_mm: float = _opt(
+        DEFAULT_AUTO_TRIM_MM,
+        "Oculta hilos de traslado entre objetos de al menos estos mm sobre tela vacía (0 = no).",
+    )
     flip_y: bool = _opt(False, "Invierte el eje Y del diseño.", kind=bool, cli=False)
 
     # --- Varios -----------------------------------------------------------------
@@ -136,6 +147,10 @@ class RenderOptions:
             )
         if not 0.3 <= self.highlight_shoulder <= 1.0:
             raise EmbroideryError("highlight_shoulder debe estar entre 0.3 y 1.")
+        if self.auto_trim_mm < 0:
+            raise EmbroideryError("--auto-trim-mm no puede ser negativo.")
+        if not 0.0 <= self.fill_bead <= 0.5:
+            raise EmbroideryError("fill_bead debe estar entre 0 y 0.5.")
         if self.padding < 0:
             raise EmbroideryError("--padding no puede ser negativo.")
         if not 1.0 <= self.light_elevation <= 90.0:

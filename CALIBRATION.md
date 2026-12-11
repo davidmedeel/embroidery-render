@@ -109,6 +109,36 @@ Objetivo en las ventanas de calibración, antes → después: diseño A 0,737 �
 0,653 → 0,620, coche 0,550 → 0,479. Mejoran Nike y el coche; el diseño A empeora un poco porque su
 referencia tiene más detalle fino que el render (HF 0,68).
 
+## Hilos de traslado, tatami tejido y tono por color
+
+**Auto-corte (`auto_trim_mm`, 2,5 mm).** Algunos archivos no traen TRIM entre dos objetos del mismo
+color: el hilo sale de un remate de cierre y viaja con puntadas normales hasta el objeto
+siguiente. Wilcom no lo dibuja. El parser busca el remate (dos o más puntadas de menos de 0,6 mm
+que van y vuelven, tras al menos cinco puntadas seguidas) y el traslado que lo sigue (puntadas de
+0,6 mm o más). Si el recorrido llega a `auto_trim_mm`, oculta las puntadas del traslado que cruzan
+tela vacía: ningún otro hilo a menos de ~0,9 mm en al menos el 40 % de su interior. Lo que va por
+dentro de otro objeto se conserva, porque lo tapa su relleno. Se probaron dos reglas más amplias y
+se descartaron: «remate + puntada larga» ocultaba la primera puntada real de muchos rellenos, y
+«puntada larga suelta» abría rendijas en los bordes del coche; en las cuatro referencias de Wilcom
+esas puntadas sí se dibujan. Con la regla final, en los cinco diseños de prueba solo se oculta
+el hilo entre el rombo y la llama del dragón, que en Wilcom cae sobre tela vacía.
+
+**Tatami.** El surco entre filas se queda en el 70 % en rellenos (`FILL_GROOVE_SCALE`), el hueco del
+punto de aguja sube a `needle_dip` 0,5 y `fill_bead` (0,12) da un brillo suave en el centro de cada
+puntada recta, con media 1.
+
+**Satén.** Surco al 25 % y estría de torsión al 15 % en puntadas que invierten el sentido en los
+dos extremos; la frontera entre puntadas de satén pesa un 60 % menos en la AO.
+
+**Tono por color.** Se comparó cada hilo con Wilcom: media, desviación, p5 y p95 de L*, tras alinear
+el mapa de hilos del G-buffer con la referencia (`out/tones.py`, no publicado). Nelder-Mead sobre
+ocho parámetros globales (67 evaluaciones) bajó el error de 23,9 a 18,2, pero dejó la luz ambiente
+en su límite inferior. Se tomó un punto intermedio: `ambient` 0,24, `wrap` 0,32, `spec_tinted` 3,2,
+`shininess` 0,17, `highlight_shoulder` 0,62 y `ao_strength` 0,62. En los hilos negros solo actúa el
+lóbulo blanco; su exponente pasa a `gloss` 8 para que no aclare todo el hilo. El negro del diseño A
+pasa de L* 16,1 a 14,1 de media (Wilcom: 13,7) y su ΔE de 1,9 a 1,1. ΔE medio de los colores: 2,06
+→ 1,88. Sus brillos siguen unos 4 puntos de L* por debajo de Wilcom: subirlos aclara el hilo entero.
+
 ## Decisiones para no sobreajustar
 
 - El optimizador tiende a adelgazar el hilo (0,31–0,35 mm): sube el SSIM, pero los bordes de las

@@ -12,7 +12,7 @@ import pyembroidery
 from numpy.typing import NDArray
 
 from .colorspace import srgb_to_linear
-from .config import EmbroideryError, parse_hex_color
+from .config import DEFAULT_AUTO_TRIM_MM, EmbroideryError, parse_hex_color
 
 SUPPORTED_EXTENSIONS: tuple[str, ...] = (".pes", ".dst", ".jef", ".exp")
 # Formatos que no guardan el color del hilo: se usa la paleta por defecto.
@@ -23,6 +23,19 @@ UNITS_PER_MM = 10.0
 # Segmentos más cortos que esto (mm) se consideran de longitud nula y se descartan.
 # Las puntadas de remate reales miden >= 0.2 mm, así que se conservan.
 MIN_SEGMENT_MM = 0.05
+
+# --- Hilos de traslado (auto-corte) -------------------------------------------
+# Celda de la rejilla de ocupación (mm) y paso de muestreo a lo largo de cada segmento.
+OCC_CELL_MM = 0.3
+OCC_STEP_MM = 0.1
+# Remate (puntadas de bloqueo): segmentos más cortos que esto que van y vuelven.
+LOCK_MAX_MM = 0.6
+# Puntadas seguidas que debe haber antes de un remate para que sea de cierre.
+LOCK_MIN_RUN = 5
+# Las puntadas de un traslado miden al menos esto; una más corta inicia el objeto siguiente.
+TRAVEL_MIN_STITCH_MM = 0.6
+# Fracción mínima de una puntada de traslado que debe ir sobre tela vacía para ocultarla.
+TRAVEL_BARE_FRACTION = 0.4
 
 # Giro asignado a un extremo de puntada sin puntada contigua (ver `_turn_factors`).
 FREE_END_TURN = 1.0
@@ -148,18 +161,141 @@ def _turn_factors(
     return turn
 
 
+def _sample_cells(
+    p0: NDArray[np.float64], p1: NDArray[np.float64], origin: NDArray[np.float64]
+) -> tuple[NDArray[np.int64], NDArray[np.int64], NDArray[np.int64], NDArray[np.float64]]:
+    """Muestrea los segmentos cada `OCC_STEP_MM`: (segmento, fila, columna, distancia al inicio)."""
+    d = p1 - p0
+    length = np.hypot(d[:, 0], d[:, 1])
+    counts = np.maximum((length / OCC_STEP_MM).astype(np.int64) + 1, 2)
+    seg = np.repeat(np.arange(p0.shape[0]), counts)
+    start = np.repeat(np.cumsum(counts) - counts, counts)
+    t = (np.arange(seg.size) - start) / np.maximum(counts[seg] - 1, 1)
+    pts = p0[seg] + d[seg] * t[:, None]
+    cell = np.floor((pts - origin) / OCC_CELL_MM).astype(np.int64) + 1
+    return seg, cell[:, 1], cell[:, 0], t * length[seg]
+
+
+def _bare_fraction(
+    p0: NDArray[np.float64], p1: NDArray[np.float64], which: NDArray[np.int64]
+) -> NDArray[np.float64]:
+    """Fracción del interior de los segmentos `which` que va lejos de cualquier otro hilo.
+
+    Todos los segmentos se muestrean cada `OCC_STEP_MM` en una rejilla de `OCC_CELL_MM`
+    (`C` = cuántos segmentos pisan cada celda) y se suma `C` en la vecindad 3×3. Una
+    muestra de `which` está sola si esa suma, quitando las celdas del propio segmento,
+    es 0: no hay otro hilo a menos de ~1 celda. Se ignoran los `OCC_CELL_MM` de cada
+    extremo, que tocan a las puntadas contiguas. Un hilo de traslado que cruza tela vacía
+    da ~0,5 o más; una puntada de relleno o de satén, rodeada de vecinas, da 0.
+    """
+    if which.size == 0:
+        return np.zeros(0)
+    origin = np.minimum(p0.min(axis=0), p1.min(axis=0))
+    seg, row, col, _ = _sample_cells(p0, p1, origin)
+    shape = (int(np.max(row)) + 2, int(np.max(col)) + 2)
+    key = row * shape[1] + col
+    # Celdas de cada segmento sin repetir: un segmento recto no vuelve a una celda que ya
+    # dejó, así que basta con quitar las muestras consecutivas en la misma celda.
+    first = np.r_[True, (seg[1:] != seg[:-1]) | (key[1:] != key[:-1])]
+    count = np.bincount(key[first], minlength=shape[0] * shape[1]).reshape(shape)
+    near = np.zeros_like(count)
+    padded = np.pad(count, 1)
+    for dy in range(3):
+        for dx in range(3):
+            near += padded[dy : dy + shape[0], dx : dx + shape[1]]
+
+    s_seg, s_row, s_col, s_along = _sample_cells(p0[which], p1[which], origin)
+    d = p1[which] - p0[which]
+    length = np.hypot(d[:, 0], d[:, 1])
+    s_key = s_row * shape[1] + s_col
+    n_keys = shape[0] * shape[1]
+    # Celdas propias de cada candidato dentro de la vecindad 3×3 de cada celda.
+    own = np.unique(s_seg * n_keys + s_key)
+    offsets = np.array([dy * shape[1] + dx for dy in (-1, 0, 1) for dx in (-1, 0, 1)])
+    spread = (own[:, None] + offsets).ravel()
+    codes, mine = np.unique(spread, return_counts=True)
+    sample_code = s_seg * n_keys + s_key
+    mine_here = mine[np.searchsorted(codes, sample_code)]
+    alone = near.ravel()[s_key] - mine_here == 0
+    interior = (s_along > OCC_CELL_MM) & (s_along < length[s_seg] - OCC_CELL_MM)
+    n_int = np.bincount(s_seg, interior.astype(np.float64), which.size)
+    n_alone = np.bincount(s_seg, (interior & alone).astype(np.float64), which.size)
+    return np.where(n_int > 0, n_alone / np.maximum(n_int, 1.0), 0.0)
+
+
+def _travel_mask(
+    idx: NDArray[np.int64],
+    p0: NDArray[np.float64],
+    p1: NDArray[np.float64],
+    auto_trim_mm: float,
+) -> NDArray[np.bool_]:
+    """Segmentos que son hilos de traslado entre objetos y no deben dibujarse.
+
+    Las máquinas y los simuladores cortan estos hilos (corte automático) aunque el
+    archivo no traiga TRIM. Un traslado empieza tras un remate de cierre: dos o más
+    puntadas `< LOCK_MAX_MM` que van y vuelven, después de al menos `LOCK_MIN_RUN`
+    puntadas seguidas. Sigue, sin corte, con puntadas de `≥ TRAVEL_MIN_STITCH_MM` hasta
+    la primera más corta (el comienzo del objeto siguiente). Si el traslado recorre al
+    menos `auto_trim_mm`, se ocultan las puntadas que cruzan tela vacía
+    (`_bare_fraction ≥ TRAVEL_BARE_FRACTION`); las que van por dentro de otro objeto
+    quedan tapadas por su relleno y se conservan.
+
+    No se ocultan puntadas largas sueltas sin remate: en las referencias de Wilcom esas
+    puntadas sí se dibujan.
+    """
+    n = idx.size
+    hide = np.zeros(n, bool)
+    if auto_trim_mm <= 0.0 or n < 3:
+        return hide
+    d = p1 - p0
+    length = np.hypot(d[:, 0], d[:, 1])
+    contiguous = np.r_[False, idx[1:] == idx[:-1] + 1]
+    run = np.zeros(n, np.int64)  # segmentos seguidos sin corte que acaban en k
+    for k in range(1, n):
+        run[k] = run[k - 1] + 1 if contiguous[k] else 0
+
+    candidates: list[int] = []
+    k = 0
+    while k < n:
+        # ¿Acaba en k un remate? Retrocede por los segmentos cortos contiguos.
+        j = k
+        while j >= 0 and length[j] < LOCK_MAX_MM and (j == k or contiguous[j + 1]):
+            j -= 1
+        n_lock = k - j
+        if n_lock >= 2 and run[k] >= LOCK_MIN_RUN + n_lock:
+            net = float(np.hypot(*(p1[k] - p0[j + 1])))
+            if net < 0.5 * float(length[j + 1 : k + 1].sum()):
+                m = k + 1
+                while m < n and contiguous[m] and length[m] >= TRAVEL_MIN_STITCH_MM:
+                    m += 1
+                if m > k + 1 and float(length[k + 1 : m].sum()) >= auto_trim_mm:
+                    candidates.extend(range(k + 1, m))
+                    k = m
+                    continue
+        k += 1
+
+    # Del traslado solo se ve lo que cruza tela vacía; el resto queda bajo el relleno
+    # del objeto siguiente y se conserva.
+    if candidates:
+        cand = np.asarray(candidates, np.int64)
+        hide[cand] = _bare_fraction(p0, p1, cand) >= TRAVEL_BARE_FRACTION
+    return hide
+
+
 def extract_stitches(
     pattern: Any,
     *,
     colors: tuple[str, ...] | None = None,
     has_color: bool = True,
     flip_y: bool = False,
+    auto_trim_mm: float = DEFAULT_AUTO_TRIM_MM,
 ) -> StitchData:
     """Convierte un `EmbPattern` en segmentos visibles.
 
     Un segmento existe solo entre dos STITCH consecutivos sin JUMP, TRIM,
     COLOR_CHANGE, STOP ni END entre medias; el primer STITCH tras un salto o
-    corte no se une al punto anterior.
+    corte no se une al punto anterior. Además se ocultan los hilos de traslado entre
+    objetos que el archivo no corta (`_travel_mask`, umbral `auto_trim_mm`; 0 lo desactiva).
     """
     raw = np.asarray(pattern.stitches, dtype=np.float64).reshape(-1, 3)
     if raw.shape[0] == 0:
@@ -180,6 +316,9 @@ def extract_stitches(
     length = np.hypot(p1[:, 0] - p0[:, 0], p1[:, 1] - p0[:, 1])
     keep = length >= MIN_SEGMENT_MM
     idx, p0, p1 = idx[keep], p0[keep], p1[keep]
+    if idx.size:
+        travel = _travel_mask(idx, p0, p1, auto_trim_mm)
+        idx, p0, p1 = idx[~travel], p0[~travel], p1[~travel]
     if idx.size == 0:
         raise EmbroideryError("El diseño no tiene puntadas visibles (solo saltos o cortes).")
 
@@ -204,12 +343,18 @@ def extract_stitches(
 
 
 def load_stitches(
-    path: str | Path, *, colors: tuple[str, ...] | None = None, flip_y: bool = False
+    path: str | Path,
+    *,
+    colors: tuple[str, ...] | None = None,
+    flip_y: bool = False,
+    auto_trim_mm: float = DEFAULT_AUTO_TRIM_MM,
 ) -> StitchData:
     """Lee un archivo y devuelve sus segmentos visibles."""
     pattern = read_pattern(path)
     has_color = Path(path).suffix.lower() not in COLORLESS_EXTENSIONS
-    return extract_stitches(pattern, colors=colors, has_color=has_color, flip_y=flip_y)
+    return extract_stitches(
+        pattern, colors=colors, has_color=has_color, flip_y=flip_y, auto_trim_mm=auto_trim_mm
+    )
 
 
 __all__ = [

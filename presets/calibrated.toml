@@ -2,10 +2,10 @@
 # Coinciden con los valores por defecto de RenderOptions.
 
 [render]
-ambient = 0.38
-ao_strength = 0.548
-diffuse = 1.045
-gloss = 3.3
+ambient = 0.24
+ao_strength = 0.62
+diffuse = 1.03
+gloss = 8.0
 light_angle = 61.0
 light_elevation = 43.44
 loft = 0.65
@@ -14,9 +14,9 @@ packing = 0.84
 relief_strength = 0.979
 shadow_softness = 0.907
 shadow_strength = 0.955
-shininess = 0.154
+shininess = 0.17
 spec_across = 1.8
-spec_tinted = 2.349
+spec_tinted = 3.2
 taper_length = 0.563
 thread_noise = 0.25
 thread_width = 0.4
@@ -25,6 +25,8 @@ twist_depth = 0.08
 twist_freq = 1.1
 groove = 0.3
 twist_groove = 0.45
-wrap = 0.242
-needle_dip = 0.35
-highlight_shoulder = 0.7
+wrap = 0.32
+needle_dip = 0.5
+highlight_shoulder = 0.62
+fill_bead = 0.12
+spec_white = 0.55

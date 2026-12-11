@@ -349,3 +349,71 @@ def test_needle_points_only_on_straight_joints() -> None:
     reversal = shading.thread_cavity(gb, opts, np.ones_like(st.turn), st.lengths)
     assert float(straight[inside].min()) < 0.6
     assert np.all(reversal[inside] == 1.0)
+
+
+def _island(pattern, x0: float, y0: float) -> None:  # type: ignore[no-untyped-def]
+    """Relleno de 4 × 4 mm en décimas de mm (filas de ida y vuelta cada 0.4 mm)."""
+    import pyembroidery
+
+    for row in range(11):
+        y = (y0 + 0.4 * row) * 10
+        xs = (x0, x0 + 4.0) if row % 2 == 0 else (x0 + 4.0, x0)
+        for x in xs:
+            pattern.add_stitch_absolute(pyembroidery.STITCH, x * 10, y)
+
+
+def _two_islands_with_travel():  # type: ignore[no-untyped-def]
+    import pyembroidery
+
+    p = pyembroidery.EmbPattern()
+    p.add_thread("#ff0000")
+    _island(p, 0.0, 0.0)
+    # Remate de cierre: ida y vuelta de 0.4 mm.
+    p.add_stitch_relative(pyembroidery.STITCH, 4, 0)
+    p.add_stitch_relative(pyembroidery.STITCH, -4, 0)
+    p.add_stitch_relative(pyembroidery.STITCH, 4, 0)
+    # Traslado sobre tela vacía hasta la segunda isla (6 mm a la derecha), sin TRIM.
+    p.add_stitch_absolute(pyembroidery.STITCH, 70, 40)
+    p.add_stitch_absolute(pyembroidery.STITCH, 100, 40)
+    _island(p, 10.0, 0.0)
+    p.add_command(pyembroidery.END)
+    return p
+
+
+def test_auto_trim_hides_travel_thread_over_bare_fabric() -> None:
+    pattern = _two_islands_with_travel()
+    kept = extract_stitches(pattern, auto_trim_mm=0.0)
+    trimmed = extract_stitches(pattern)
+    gap = (kept.p0[:, 0] > 4.6) & (kept.p1[:, 0] > 4.6) & (kept.p0[:, 0] < 9.4)
+    gap |= (kept.p0[:, 0] < 9.4) & (kept.p1[:, 0] < 9.4) & (kept.p1[:, 0] > 4.6)
+    assert gap.any()  # sin auto-corte se dibuja el hilo que cruza el hueco
+    mid = 0.5 * (trimmed.p0[:, 0] + trimmed.p1[:, 0])
+    assert not ((mid > 5.0) & (mid < 9.0)).any()
+    # Las islas siguen completas.
+    assert trimmed.count >= kept.count - 3
+
+
+def test_auto_trim_keeps_fill_stitches() -> None:
+    for name in ("tatami", "satin", "layers"):
+        from conftest import satin_column
+
+        src = {"tatami": tatami_fill(24.0, 12.0), "satin": satin_column(), "layers": two_layers()}
+        st0 = extract_stitches(src[name], auto_trim_mm=0.0)
+        st1 = extract_stitches(src[name])
+        assert st0.count == st1.count, name
+
+
+def test_fill_bead_brightens_middle_of_straight_stitches() -> None:
+    from embroidery_renderer import shading
+
+    st = extract_stitches(tatami_fill(24.0, 12.0))
+    opts = RenderOptions(**FAST, groove=0.0, twist_groove=0.0, needle_dip=0.0, fill_bead=0.3)
+    tr = geo.compute_transform(st.bounds, opts)
+    gb = geo.rasterize(st, tr, opts)
+    cav = shading.thread_cavity(gb, opts, np.zeros_like(st.turn), st.lengths)
+    inside = gb.stitch_id >= 0
+    length = st.lengths[np.maximum(gb.stitch_id, 0)]
+    rel = gb.u_mm / np.maximum(length, 1e-3)
+    middle = inside & (np.abs(rel - 0.5) < 0.1)
+    ends = inside & ((rel < 0.1) | (rel > 0.9))
+    assert float(cav[middle].mean()) > float(cav[ends].mean()) + 0.2

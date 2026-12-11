@@ -11,7 +11,7 @@ from scipy import ndimage
 
 from .config import RenderOptions
 from .geometry import LOFT_FULL_LENGTH_MM, GBuffer
-from .parallel import run_all
+from .parallel import run_all, worker_count
 
 FloatArray = NDArray[np.float32]
 
@@ -25,6 +25,8 @@ EDGE_AO = 0.3
 ARCH_AO = 0.5
 # Anchura (× ancho de hilo) del difuminado de las fronteras entre puntadas.
 EDGE_BLUR_WIDTHS = 0.15
+# Fracción del oscurecimiento de frontera que se pierde en puntadas de satén (giro = 1).
+SATIN_EDGE_DAMP = 0.6
 # Alcance del oscurecimiento por giro, como fracción de la longitud de la puntada.
 TURN_REACH = 0.4
 # Autosombra: número de pasos y alcance del rayo (× ancho de hilo).
@@ -83,7 +85,10 @@ def _gaussian_fast(arr: FloatArray, sigma: float) -> FloatArray:
 
 
 def ambient_occlusion(
-    gb: GBuffer, lengths_mm: NDArray[np.float32], opts: RenderOptions
+    gb: GBuffer,
+    lengths_mm: NDArray[np.float32],
+    opts: RenderOptions,
+    turn: NDArray[np.float32] | None = None,
 ) -> FloatArray:
     """AO multiescala del heightfield más oscurecimiento de extremos y fronteras.
 
@@ -91,7 +96,8 @@ def ambient_occlusion(
     + END_AO · extremo + ARCH_AO · arco + EDGE_AO · frontera), 0, 1)` con σᵢ ∈ {1, 2, 4} × ancho
     de hilo. `extremo` vale 1 en el punto de aguja (`u` = 0 o L) y cae a 0 en
     `taper_length`; `arco = (loft/thread_h) · (1 − sin(π·u/L)^q)` oscurece las
-    partes bajas del arco de la puntada; `frontera` marca los píxeles donde cambia `stitch_id`.
+    partes bajas del arco de la puntada; `frontera` marca los píxeles donde cambia
+    `stitch_id` (con `turn`, atenuada en el satén).
     """
     w_px = opts.thread_width * gb.px_per_mm
     thread_h = max(opts.thread_width * opts.thread_height, 1e-6)
@@ -139,6 +145,10 @@ def ambient_occlusion(
     edge[:-1, :] += dy
     np.minimum(edge, 1.0, out=edge)
     edge = ndimage.gaussian_filter(edge, max(EDGE_BLUR_WIDTHS * w_px, 0.5), mode="nearest")
+    if turn is not None:
+        # En el satén las puntadas vecinas forman una sola superficie: frontera más suave.
+        mean_turn = np.concatenate([turn.astype(np.float32).mean(axis=1), np.zeros(1, np.float32)])
+        edge *= 1.0 - np.float32(SATIN_EDGE_DAMP) * mean_turn[sid]
     occl += np.float32(EDGE_AO) * edge
 
     ao = 1.0 - np.float32(opts.ao_strength) * occl
@@ -189,20 +199,35 @@ def self_shadow(gb: GBuffer, light: FloatArray, opts: RenderOptions) -> FloatArr
     tan_el = float(light[2]) / horiz
     step_px = max(SHADOW_REACH_WIDTHS * w_px / SHADOW_STEPS, 1.0)
     soft = np.float32(1.0 / (SHADOW_SOFT_HEIGHT * thread_h))
-    occ = np.zeros_like(h)
-    seen: set[tuple[int, int]] = set()
+    shifts: list[tuple[int, int, float]] = []
     for k in range(1, SHADOW_STEPS + 1):
         ox, oy = round(k * step_px * dx), round(k * step_px * dy)
-        if (ox, oy) == (0, 0) or (ox, oy) in seen:
+        if (ox, oy) == (0, 0) or any((ox, oy) == (a, b) for a, b, _ in shifts):
             continue
-        seen.add((ox, oy))
-        rise = math.hypot(ox, oy) / gb.px_per_mm * tan_el
-        excess = _shifted(h, oy, ox)
-        excess -= h
-        excess -= np.float32(rise)
-        excess *= soft
-        np.clip(excess, 0.0, 1.0, out=excess)
-        np.maximum(occ, excess, out=occ)
+        shifts.append((ox, oy, math.hypot(ox, oy) / gb.px_per_mm * tan_el))
+    rows, cols = h.shape
+    occ = np.zeros_like(h)
+
+    def band(r0: int, r1: int) -> None:
+        """Ocupa las filas [r0, r1): cada franja lee las filas desplazadas que necesita."""
+        out = occ[r0:r1]
+        base = h[r0:r1]
+        for ox, oy, rise in shifts:
+            src = np.zeros_like(base)
+            y0, y1 = max(r0 + oy, 0), min(r1 + oy, rows)
+            if y0 >= y1 or abs(ox) >= cols:
+                continue
+            xs = slice(max(ox, 0), cols + min(ox, 0))
+            xd = slice(max(-ox, 0), cols + min(-ox, 0))
+            src[y0 - r0 - oy : y1 - r0 - oy, xd] = h[y0:y1, xs]
+            src -= base
+            src -= np.float32(rise)
+            src *= soft
+            np.clip(src, 0.0, 1.0, out=src)
+            np.maximum(out, src, out=out)
+
+    step = max(64, -(-rows // (4 * worker_count())))
+    run_all([partial(band, r, min(r + step, rows)) for r in range(0, rows, step)])
     occ = ndimage.gaussian_filter(occ, max(0.3 * opts.shadow_softness * w_px, 0.5), mode="nearest")
     return (1.0 - np.float32(opts.shadow_strength) * occ).astype(np.float32)
 

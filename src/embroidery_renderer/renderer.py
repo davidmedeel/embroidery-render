@@ -126,7 +126,7 @@ def render_with_gbuffer(
     t = lap("relieve", t)
 
     light, half = shading.light_vectors(options)
-    ao = lighting_fx.ambient_occlusion(gb, lengths, options)
+    ao = lighting_fx.ambient_occlusion(gb, lengths, options, stitches.turn)
     t = lap("ao", t)
     shadow = lighting_fx.self_shadow(gb, light, options)
     shadow *= lighting_fx.turn_darkening(gb, lengths, stitches.turn, options)
@@ -134,7 +134,6 @@ def render_with_gbuffer(
     t = lap("sombras", t)
 
     variation = shading.thread_variation(gb, stitches.count, options, rng)
-    variation *= shading.thread_cavity(gb, options, stitches.turn, lengths)
     rgb = np.empty(gb.shape + (3,), np.float32)
     keep_debug = bool(options.debug_buffers)
     normals = np.empty(gb.shape + (3,), np.float32) if keep_debug else None
@@ -152,7 +151,9 @@ def render_with_gbuffer(
         )
         # La variación de fibra modula toda la luz reflejada (cuerpo y brillo): así
         # también se aprecia en hilos oscuros, donde casi todo es especular.
-        lit *= variation[sl][..., None]
+        cavity = shading.thread_cavity(part, options, stitches.turn, lengths)
+        cavity *= variation[sl]
+        lit *= cavity[..., None]
         shading.highlight_shoulder(lit, options.highlight_shoulder)
         rgb[sl] = lit
         if normals is not None and diffuse is not None and spec is not None:
@@ -195,7 +196,9 @@ def render_pattern(pattern: Any, options: RenderOptions | None = None) -> Image.
     """Renderiza un `pyembroidery.EmbPattern` ya cargado y devuelve una imagen RGBA."""
     opts = options if options is not None else RenderOptions()
     opts.validate()
-    stitches = extract_stitches(pattern, colors=opts.colors, flip_y=opts.flip_y)
+    stitches = extract_stitches(
+        pattern, colors=opts.colors, flip_y=opts.flip_y, auto_trim_mm=opts.auto_trim_mm
+    )
     image, _ = render_stitches(stitches, opts)
     return image
 
@@ -212,7 +215,11 @@ def render_file_timed(
     pattern = read_pattern(input_path)
     has_color = Path(input_path).suffix.lower() not in COLORLESS_EXTENSIONS
     stitches = extract_stitches(
-        pattern, colors=opts.colors, has_color=has_color, flip_y=opts.flip_y
+        pattern,
+        colors=opts.colors,
+        has_color=has_color,
+        flip_y=opts.flip_y,
+        auto_trim_mm=opts.auto_trim_mm,
     )
     parse_time = time.perf_counter() - start
     image, timings = render_stitches(stitches, opts)

@@ -36,8 +36,10 @@ GROOVE_START = 0.35
 # Exponente de la estría de torsión: cuanto mayor, más fina la línea.
 TWIST_GROOVE_POWER = 4.0
 # Fracción del surco y de la estría que se pierde en puntadas de satén (giro = 1).
-SATIN_GROOVE_DAMP = 0.6
-SATIN_TWIST_DAMP = 0.7
+SATIN_GROOVE_DAMP = 0.75
+SATIN_TWIST_DAMP = 0.85
+# En rellenos (el hilo sigue recto) el surco entre filas se queda en esta fracción.
+FILL_GROOVE_SCALE = 0.7
 # Alcance (mm) del hueco del punto de aguja, medido en el lomo del hilo.
 NEEDLE_REACH_MM = 0.22
 # Valores medios del surco (s uniforme en [0, 1]) y de la estría (fase uniforme). Se
@@ -247,8 +249,9 @@ def thread_cavity(
 
     * Surco entre hilos vecinos: `1 − k · smoothstep(GROOVE_START, 1, s)`, con `s` la
       posición en la franja visible (0 lomo, 1 borde) y
-      `k = groove · (1 − SATIN_GROOVE_DAMP · giro medio)`. Rampa ancha y suave, y más
-      débil en el satén, que debe leerse como un volumen continuo.
+      `k = groove · (FILL_GROOVE_SCALE · (1 − giro) + (1 − SATIN_GROOVE_DAMP) · giro)`
+      con el giro medio de la puntada. Rampa ancha y suave; más débil en los rellenos (sin
+      efecto acanalado) y aún más en el satén, que debe leerse como un volumen continuo.
     * Estría de torsión: `1 − k · ((1 + cos φ) / 2)^TWIST_GROOVE_POWER`, con la fase `φ`
       de `normals_from` y `k = twist_groove · (1 − SATIN_TWIST_DAMP · giro medio)`.
     * Punto de aguja (necesita `lengths_mm`): donde una puntada continúa recta en la
@@ -256,6 +259,8 @@ def thread_cavity(
       huso: `1 − needle_dip · (1 − giro_extremo) · (1 − smoothstep(d / r))`, con `d` la
       distancia al extremo y `r = NEEDLE_REACH_MM · (1 + s²)`. Como en el tatami los
       extremos de filas vecinas están desfasados, dibuja el patrón escalonado.
+    * Cuenta de relleno (`fill_bead`): en esas mismas puntadas rectas, un brillo suave en
+      el centro de cada segmento que compensa el oscurecimiento de los extremos.
 
     Surco y estría se dividen por su media, así que redistribuyen la luz sin oscurecer el
     hilo; el punto de aguja sí oscurece (es luz que no sale del agujero).
@@ -273,7 +278,10 @@ def thread_cavity(
             (gb.strip_pos() - np.float32(GROOVE_START)) / np.float32(1.0 - GROOVE_START), 0.0, 1.0
         )
         ramp = s * s * (3.0 - 2.0 * s)
-        k = np.float32(opts.groove) * (1.0 - np.float32(SATIN_GROOVE_DAMP) * mean_turn)
+        k = np.float32(opts.groove) * (
+            np.float32(FILL_GROOVE_SCALE) * (1.0 - mean_turn)
+            + np.float32(1.0 - SATIN_GROOVE_DAMP) * mean_turn
+        )
         out *= (1.0 - k * ramp) / (1.0 - k * np.float32(GROOVE_MEAN))
     if opts.twist_groove > 0.0 and opts.twist_freq != 0.0:
         tan_a = math.tan(math.radians(opts.twist_angle))
@@ -294,6 +302,13 @@ def thread_cavity(
         reach = np.float32(NEEDLE_REACH_MM) * (1.0 + gb.strip_pos() ** 2)
         t = np.clip(d / reach, 0.0, 1.0)
         out *= 1.0 - np.float32(opts.needle_dip) * straight * (1.0 - t * t * (3.0 - 2.0 * t))
+    if opts.fill_bead > 0.0 and lengths_mm is not None:
+        # Brillo en el centro de cada puntada de relleno: `1 + k · (2·sin²(π·u/L) − 1)`,
+        # con `k = fill_bead · (1 − giro medio)`. Media 1 a lo largo de la puntada.
+        lut = np.concatenate([lengths_mm.astype(np.float32), np.zeros(1, np.float32)])
+        x = np.float32(math.pi) * np.clip(gb.u_mm / np.maximum(lut[sid], 1e-3), 0.0, 1.0)
+        bead = 2.0 * np.sin(x) ** 2 - 1.0
+        out *= 1.0 + np.float32(opts.fill_bead) * (1.0 - mean_turn) * bead
     out[sid < 0] = 1.0
     return out
 
