@@ -17,8 +17,13 @@ async function boot() {
   progress(3, 4, "renderer");
   const manifest = await (await fetch("wheels/latest.json", { cache: "no-store" })).json();
   const micropip = pyodide.pyimport("micropip");
-  await micropip.install("pyembroidery");
-  await micropip.install(new URL(`wheels/${manifest.wheel}`, self.location.href).href);
+  const local = (name) => new URL(`wheels/${name}`, self.location.href).href;
+  // Ruedas servidas por la propia web, una a una: primero las dependencias y después el
+  // paquete. Sus requisitos (numpy, scipy, Pillow, pyembroidery) ya están instalados en ese
+  // momento, así que micropip no necesita consultar PyPI.
+  const wheels = (manifest.deps || []).concat([manifest.wheel]);
+  if (!manifest.deps) await micropip.install("pyembroidery");
+  for (const name of wheels) await micropip.install(local(name));
   await pyodide.runPythonAsync(`
 import io, time
 import numpy as np

@@ -64,15 +64,33 @@
     "why3": "No account, no watermark, no limits. The same engine is a Python library and an HTTP API for batch work.",
     "faq_title": "Frequently asked questions",
     "faq": [
-      ["Is the PES to PNG converter free?", "Yes. It is free, has no watermark and needs no account."],
-      ["Is my embroidery file uploaded?", "No. The file is read and rendered inside your browser, so it never leaves your device."],
-      ["Can I convert a DST or JEF file to JPG or PNG?", "Yes. DST, JEF, EXP and PES files are rendered to PNG. A PNG with a transparent background can be used as is or converted to JPG with any image editor."],
-      ["Why does my DST file show different colours?", "DST and EXP files store only stitches, not thread colours, so a default palette is used. PES and JEF files keep their colours."],
-      ["Can I convert a PNG or JPG into a PES file?", "No. Turning an image into stitches is digitizing, which needs embroidery software. This tool does the opposite: it previews an existing stitch file."],
-      ["How long does it take?", "Small designs render in a few seconds. Large designs with tens of thousands of stitches can take up to a minute in the browser."]
+      [
+        "Is the PES to PNG converter free?",
+        "Yes. It is free, has no watermark and needs no account."
+      ],
+      [
+        "Is my embroidery file uploaded?",
+        "No. The file is read and rendered inside your browser, so it never leaves your device."
+      ],
+      [
+        "Can I convert a DST or JEF file to JPG or PNG?",
+        "Yes. DST, JEF, EXP and PES files are rendered to PNG. A PNG with a transparent background can be used as is or converted to JPG with any image editor."
+      ],
+      [
+        "Why does my DST file show different colours?",
+        "DST and EXP files store only stitches, not thread colours, so a default palette is used. PES and JEF files keep their colours."
+      ],
+      [
+        "Can I convert a PNG or JPG into a PES file?",
+        "No. Turning an image into stitches is digitizing, which needs embroidery software. This tool does the opposite: it previews an existing stitch file."
+      ],
+      [
+        "How long does it take?",
+        "Small designs render in a few seconds. Large designs with tens of thousands of stitches can take up to a minute in the browser."
+      ]
     ],
-    "designed_by": "Designed by",
-    "source": "Source code"
+    "source": "Source code",
+    "developed_by": "Developed by"
   },
   "es": {
     "lang": "es",
@@ -139,14 +157,32 @@
     "why3": "Sin cuenta, sin marca de agua y sin límites. El mismo motor es una librería de Python y una API HTTP para trabajar por lotes.",
     "faq_title": "Preguntas frecuentes",
     "faq": [
-      ["¿Es gratis convertir PES a PNG?", "Sí. Es gratis, no pone marca de agua y no necesita cuenta."],
-      ["¿Se sube mi archivo de bordado?", "No. El archivo se lee y se renderiza dentro de tu navegador, así que nunca sale de tu dispositivo."],
-      ["¿Puedo convertir un archivo DST o JEF a JPG o PNG?", "Sí. Los archivos DST, JEF, EXP y PES se renderizan a PNG. El PNG con fondo transparente se puede usar tal cual o pasar a JPG con cualquier editor de imágenes."],
-      ["¿Por qué mi archivo DST sale con otros colores?", "Los archivos DST y EXP solo guardan las puntadas, no los colores del hilo, así que se usa una paleta por defecto. Los PES y JEF conservan sus colores."],
-      ["¿Puedo convertir un PNG o JPG en un archivo PES?", "No. Pasar una imagen a puntadas es digitalizar, y para eso hace falta software de bordado. Esta herramienta hace lo contrario: muestra un archivo de puntadas existente."],
-      ["¿Cuánto tarda?", "Los diseños pequeños se renderizan en pocos segundos. Los grandes, con decenas de miles de puntadas, pueden tardar hasta un minuto en el navegador."]
+      [
+        "¿Es gratis convertir PES a PNG?",
+        "Sí. Es gratis, no pone marca de agua y no necesita cuenta."
+      ],
+      [
+        "¿Se sube mi archivo de bordado?",
+        "No. El archivo se lee y se renderiza dentro de tu navegador, así que nunca sale de tu dispositivo."
+      ],
+      [
+        "¿Puedo convertir un archivo DST o JEF a JPG o PNG?",
+        "Sí. Los archivos DST, JEF, EXP y PES se renderizan a PNG. El PNG con fondo transparente se puede usar tal cual o pasar a JPG con cualquier editor de imágenes."
+      ],
+      [
+        "¿Por qué mi archivo DST sale con otros colores?",
+        "Los archivos DST y EXP solo guardan las puntadas, no los colores del hilo, así que se usa una paleta por defecto. Los PES y JEF conservan sus colores."
+      ],
+      [
+        "¿Puedo convertir un PNG o JPG en un archivo PES?",
+        "No. Pasar una imagen a puntadas es digitalizar, y para eso hace falta software de bordado. Esta herramienta hace lo contrario: muestra un archivo de puntadas existente."
+      ],
+      [
+        "¿Cuánto tarda?",
+        "Los diseños pequeños se renderizan en pocos segundos. Los grandes, con decenas de miles de puntadas, pueden tardar hasta un minuto en el navegador."
+      ]
     ],
-    "designed_by": "Diseñado por",
-    "source": "Código fuente"
+    "source": "Código fuente",
+    "developed_by": "Desarrollado por"
   }
 }

@@ -8,7 +8,7 @@ const EXTENSIONS = [".pes", ".dst", ".jef", ".exp"];
 
 const T = {
   en: {
-    python: "Downloading Python", libraries: "Loading NumPy, SciPy and Pillow",
+    python: "Starting Python", libraries: "Loading NumPy, SciPy and Pillow",
     renderer: "Installing the renderer", ready: "Ready",
     readyHint: "Ready. Choose an embroidery file.",
     reading: "Reading the file…", rendering: "Rendering the stitches… this can take up to a minute.",
@@ -19,7 +19,7 @@ const T = {
     renderedIn: (w, h, s) => `${w} × ${h} px · rendered in ${s} s`,
   },
   es: {
-    python: "Descargando Python", libraries: "Cargando NumPy, SciPy y Pillow",
+    python: "Iniciando Python", libraries: "Cargando NumPy, SciPy y Pillow",
     renderer: "Instalando el renderizador", ready: "Listo",
     readyHint: "Listo. Elige un archivo de bordado.",
     reading: "Leyendo el archivo…", rendering: "Renderizando las puntadas… puede tardar hasta un minuto.",
@@ -256,6 +256,9 @@ window.addEventListener("resize", () => {
     drawPreview(current.preview.info, current.preview.segments, current.preview.thread);
   }
 });
+
+// Año del copyright: siempre el actual, aunque la página se generara antes.
+$("year").textContent = String(new Date().getFullYear());
 
 setState("loading");
 startWorker();

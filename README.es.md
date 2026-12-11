@@ -80,6 +80,8 @@ La calibración de los valores por defecto está en [CALIBRATION.md](CALIBRATION
 
 [MIT](LICENSE).
 
+© 2026 Desarrollado por [David Medel](https://davidmedel.es/)
+
 ## API HTTP
 
 `server/app.py` es un servicio FastAPI con límites de tamaño, puntadas, ancho y renders simultáneos.

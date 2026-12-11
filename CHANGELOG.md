@@ -9,6 +9,9 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - Online demo on GitHub Pages (https://davidmedeel.github.io/embroidery-render/): renders in the browser with Pyodide; files are never uploaded.
+- The web demo serves its Python dependencies itself (no PyPI lookups on each visit), defaults to
+  1200 px and shows a copyright line with the current year.
+- New sample design in `examples/demo.pes`; the generated flower is now `examples/flower.pes`.
 - HTTP API (`server/app.py`, FastAPI) with size, stitch, width and concurrency limits, a `Dockerfile`
   and the `api` extra.
 

@@ -172,3 +172,5 @@ a reference image. See [CALIBRATION.md](CALIBRATION.md) for how the defaults wer
 ## License
 
 [MIT](LICENSE). Embroidery file reading is provided by pyembroidery (MIT).
+
+© 2026 Developed by [David Medel](https://davidmedel.es/)

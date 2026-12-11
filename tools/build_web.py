@@ -11,11 +11,13 @@ Construye el wheel del paquete en `web/wheels/`, escribe `web/wheels/latest.json
 
 from __future__ import annotations
 
+import datetime
 import html
 import json
 import shutil
 import subprocess
 import sys
+import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,6 +39,28 @@ def build_wheel(out: Path) -> Path:
     if not wheels:
         raise SystemExit("No se generó el wheel de embroidery_render.")
     return wheels[-1]
+
+
+def fetch_dependency_wheels(out: Path) -> list[str]:
+    """Descarga de PyPI los wheels puros de las dependencias que no trae Pyodide.
+
+    Servirlos desde la propia web evita que el navegador consulte PyPI en cada visita.
+    """
+    names = []
+    for package in ("pyembroidery",):
+        with urllib.request.urlopen(f"https://pypi.org/pypi/{package}/json", timeout=30) as resp:
+            info = json.load(resp)
+        wheel = next(
+            u
+            for u in info["urls"]
+            if u["packagetype"] == "bdist_wheel" and "none-any" in u["filename"]
+        )
+        target = out / wheel["filename"]
+        if not target.exists():
+            with urllib.request.urlopen(wheel["url"], timeout=60) as resp:
+                target.write_bytes(resp.read())
+        names.append(wheel["filename"])
+    return names
 
 
 def _faq_html(items: list[list[str]]) -> str:
@@ -94,6 +118,7 @@ def build_pages(version: str) -> None:
             url_en=urls["en"],
             url_es=urls["es"],
             site=SITE,
+            year=str(datetime.date.today().year),
             base="../" if t["path"] else "./",
             other_url=urls[other],
             other_lang=other,
@@ -130,8 +155,9 @@ def build_pages(version: str) -> None:
 def main() -> None:
     wheel = build_wheel(WEB / "wheels")
     version = wheel.name.split("-")[1]
+    deps = fetch_dependency_wheels(WEB / "wheels")
     (WEB / "wheels" / "latest.json").write_text(
-        json.dumps({"wheel": wheel.name, "version": version}), encoding="utf-8"
+        json.dumps({"wheel": wheel.name, "version": version, "deps": deps}), encoding="utf-8"
     )
     shutil.copyfile(ROOT / "examples" / "demo.pes", WEB / "demo.pes")
     build_pages(version)

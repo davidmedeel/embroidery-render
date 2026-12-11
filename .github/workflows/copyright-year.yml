@@ -1,0 +1,28 @@
+name: Copyright year
+
+# On 1 January, update the "© YEAR" line of the READMEs to the new year.
+# The web demo updates its own year in the browser.
+on:
+  schedule:
+    - cron: "15 0 1 1 *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Update the year
+        run: |
+          YEAR=$(date -u +%Y)
+          sed -i -E "s/^© [0-9]{4} (Developed by|Desarrollado por) /© ${YEAR} \1 /" README.md README.es.md
+      - name: Commit
+        run: |
+          if git diff --quiet; then echo "Already up to date"; exit 0; fi
+          git config user.name "davidmedeel"
+          git config user.email "61119428+davidmedeel@users.noreply.github.com"
+          git commit -am "Update copyright year"
+          git push

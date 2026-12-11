@@ -1,7 +1,7 @@
 """Genera un diseño de demostración original (una flor) y lo renderiza.
 
 Uso:
-    python examples/make_demo.py            # escribe examples/demo.pes y docs/demo*.png
+    python examples/make_demo.py            # escribe examples/flower.pes y docs/demo*.png
 """
 
 from __future__ import annotations
@@ -105,7 +105,7 @@ def build() -> pyembroidery.EmbPattern:
 
 
 def main() -> None:
-    design = ROOT / "examples" / "demo.pes"
+    design = ROOT / "examples" / "flower.pes"
     pyembroidery.write(build(), str(design))
     render_file(design, ROOT / "docs" / "demo.png", width=1100, padding=4.0, bg="fabric")
     render_file(design, ROOT / "docs" / "demo_transparent.png", width=1100, padding=4.0)
