@@ -279,3 +279,30 @@ def test_packing_recentres_visible_strip() -> None:
     untouched = gb.v.copy()
     geo.pack_threads(gb, st.lengths, 0.0)
     assert np.array_equal(gb.v, untouched)
+
+
+def test_thread_cavity_darkens_grooves_and_keeps_mean() -> None:
+    """El surco oscurece el borde de la franja visible y aclara el lomo; fondo intacto."""
+    from conftest import satin_column
+
+    from embroidery_renderer import shading
+
+    st = extract_stitches(satin_column())
+    opts = RenderOptions(**FAST, groove=0.6, twist_groove=0.0)
+    tr = geo.compute_transform(st.bounds, opts)
+    gb = geo.rasterize(st, tr, opts)
+    geo.pack_threads(gb, st.lengths, opts.packing)
+    assert gb.strip is not None and float(gb.strip.max()) <= 1.0
+    cav = shading.thread_cavity(gb, opts)
+    inside = gb.stitch_id >= 0
+    crest = inside & (gb.strip < 0.3)
+    edge = inside & (gb.strip > 0.9)
+    assert float(cav[edge].mean()) < 0.8 * float(cav[crest].mean())
+    assert float(cav[crest].mean()) > 1.0
+    assert np.all(cav[~inside] == 1.0)
+    flat = shading.thread_cavity(gb, opts.replace(groove=0.0, twist_groove=0.0))
+    assert np.all(flat == 1.0)
+    # Las estrías de torsión siguen la fase de la torsión: varían a lo largo del hilo.
+    twist = shading.thread_cavity(gb, opts.replace(groove=0.0, twist_groove=0.5))
+    assert float(twist[inside].std()) > 0.05
+    assert abs(float(twist[inside].mean()) - 1.0) < 0.1

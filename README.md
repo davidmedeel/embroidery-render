@@ -56,6 +56,7 @@ embroidery-render design.dst preview.png --bg fabric --colors "#203a8f,#f2b600"
 | `--supersample` | Internal resolution = output × N (1 to 4). |
 | `--thread-width` | Thread width in mm. |
 | `--twist-freq`, `--twist-depth` | Thread twist turns per mm and amplitude. |
+| `--groove`, `--twist-groove` | Fine thread texture: dark gap between neighbouring threads and slanted ply lines of the twist (0 to 1). |
 | `--shininess`, `--gloss` | Specular intensity and exponent. |
 | `--ao-strength` | Ambient occlusion strength. |
 | `--shadow-strength`, `--shadow-softness` | Self-shadowing of the relief. |
@@ -93,7 +94,8 @@ arguments of `render_file` and the TOML presets are all derived from it.
    (distance along the stitch), `v` (distance across the thread), coverage and stitch id. A new
    stitch rests on the compressed mean height of what lies under it.
 3. **Normals.** Analytic cylinder normal, the arch of the stitch between its two needle points,
-   the Sobel gradient of the relief, and a twist rotation around the thread axis.
+   the Sobel gradient of the relief, and a twist rotation around the thread axis. A cavity term
+   darkens the gap between neighbouring threads and the ply lines of the twist.
 4. **Lighting.** Wrapped Lambert diffuse plus a two-lobe Kajiya-Kay specular, so satin columns
    change brightness with their angle to the light.
 5. **Occlusion and shadows.** Multi-scale AO from the height field, darkening at needle points,
@@ -103,7 +105,7 @@ arguments of `render_file` and the TOML presets are all derived from it.
 ## Performance
 
 `python tools/benchmark.py` renders a synthetic 25,000-stitch design at `--width 1200
---supersample 2`. On the development machine it takes 4.4 s with `numba` (also when limited to
+--supersample 2`. On the development machine it takes 4.7 s with `numba` (also when limited to
 4 threads) and 13 s with the pure NumPy kernel.
 
 ## Tools

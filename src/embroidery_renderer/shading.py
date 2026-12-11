@@ -31,6 +31,15 @@ SECONDARY_GLOSS_RATIO = 0.25
 STITCH_JITTER_SHARE = 0.6
 GRAIN_SHARE = 0.9
 GRAIN_BLUR_PX = 0.6
+# Surco entre hilos: empieza a oscurecer a esta fracción de la media anchura visible.
+GROOVE_START = 0.5
+# Exponente de la estría de torsión: cuanto mayor, más fina la línea.
+TWIST_GROOVE_POWER = 6.0
+# Valores medios de ambos términos (s uniforme en [0, 1]; fase uniforme). Se divide
+# por `1 − k · media` para que el surco redistribuya la luz sin oscurecer el hilo:
+# las crestas ganan lo que pierden las hendiduras.
+GROOVE_MEAN = (1.0 - GROOVE_START) * (9.0 / 5.0 - 2.0 + 4.0 / 7.0)
+TWIST_GROOVE_MEAN = math.comb(12, 6) / 4.0**6
 
 
 def light_vectors(opts: RenderOptions) -> tuple[FloatArray, FloatArray]:
@@ -219,6 +228,38 @@ def thread_variation(
         np.float32(STITCH_JITTER_SHARE) * per_stitch + np.float32(GRAIN_SHARE) * grain * 0.5
     )
     return np.clip(out, 0.2, 1.8).astype(np.float32)
+
+
+def thread_cavity(gb: GBuffer, opts: RenderOptions) -> FloatArray:
+    """Multiplicador de las hendiduras finas del hilo: surco entre hilos y estrías de torsión.
+
+    * Surco: `1 − groove · smoothstep(GROOVE_START, 1, s)²`, con `s` la posición en la
+      franja visible del hilo (0 en el lomo, 1 en el borde). Es la rendija oscura que
+      separa dos hilos vecinos de un satén o de un tatami.
+    * Torsión: `1 − twist_groove · ((1 + cos φ) / 2)^TWIST_GROOVE_POWER`, con la misma
+      fase `φ` que la torsión de `normals_from`. Dibuja la línea inclinada entre los
+      cabos del hilo retorcido.
+
+    Cada término se divide por su valor medio, así que conservan el brillo medio.
+    """
+    out = np.ones(gb.height.shape, np.float32)
+    if opts.groove > 0.0:
+        s = np.clip(
+            (gb.strip_pos() - np.float32(GROOVE_START)) / np.float32(1.0 - GROOVE_START), 0.0, 1.0
+        )
+        s = s * s * (3.0 - 2.0 * s)
+        out *= (1.0 - np.float32(opts.groove) * s * s) / np.float32(1.0 - opts.groove * GROOVE_MEAN)
+    if opts.twist_groove > 0.0 and opts.twist_freq != 0.0:
+        tan_a = math.tan(math.radians(opts.twist_angle))
+        phase = (gb.u_mm + gb.v * np.float32(0.5 * opts.thread_width * tan_a)) * np.float32(
+            2.0 * math.pi * opts.twist_freq
+        )
+        ridge = (0.5 + 0.5 * np.cos(phase)) ** np.float32(TWIST_GROOVE_POWER)
+        out *= (1.0 - np.float32(opts.twist_groove) * ridge) / np.float32(
+            1.0 - opts.twist_groove * TWIST_GROOVE_MEAN
+        )
+    out[gb.stitch_id < 0] = 1.0
+    return out
 
 
 def compose_lighting(

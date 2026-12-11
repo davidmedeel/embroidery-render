@@ -53,6 +53,26 @@ La primera versión marcaba «dientes de peine» en las columnas de satén. Dos 
 
 El error del perfil de brillo a lo largo de las puntadas de satén bajó de 0,065 a 0,042.
 
+## Textura fina del hilo
+
+Una tercera referencia de Wilcom (el diseño del coche, con un recorte ampliado a unos 13 px/mm)
+mostró que al render le faltaba el detalle más fino: medida por bandas de frecuencia (diferencia
+de gaussianas de σ 0,7 / 1,4 / 2,8 / 5,6 px), la banda más fina tenía el 70 % de la energía de
+Wilcom y las otras tres coincidían. Ese detalle es la rendija oscura entre hilos vecinos y las
+líneas inclinadas de la torsión. Se añadió un término de cavidad (`thread_cavity`):
+
+- **`groove`** oscurece el borde de la franja visible de cada hilo (la posición la calcula el
+  empaquetado).
+- **`twist_groove`** dibuja la línea entre los cabos del hilo retorcido, con la misma fase que la
+  torsión de las normales; `twist_freq` pasó de 1,27 a 2,5 vueltas/mm.
+
+Los dos términos se dividen por su media, así que redistribuyen la luz (crestas más claras,
+rendijas más oscuras) sin oscurecer el hilo. Con `groove` 0,6 y `twist_groove` 0,3 la banda fina
+sube del 70 % al 85 % de Wilcom. En las ventanas de calibración el objetivo mejora en el diseño A
+(0,734 → 0,731) y empeora un poco en Nike (0,627 → 0,639) y en el coche (0,518 → 0,532): a la
+resolución de esas referencias el detalle fino cuenta como ruido para SSIM. Se eligieron a mano
+por la comparación ampliada, no por el optimizador.
+
 ## Decisiones para no sobreajustar
 
 - El optimizador tiende a adelgazar el hilo (0,31–0,35 mm): sube el SSIM, pero los bordes de las
@@ -64,7 +84,7 @@ El error del perfil de brillo a lo largo de las puntadas de satén bajó de 0,06
 
 ## Diferencias conocidas con las referencias
 
-- **Detalle fino en tatami.** La energía de alta frecuencia en el diseño A es 0,62 de la de la
+- **Detalle fino en tatami.** La energía de alta frecuencia en el diseño A es 0,72 de la de la
   referencia: el render es más liso. Parte se debe a que la referencia tiene alpha binario y
   bordes sin antialiasing, y parte a que el contraste entre el centro y los extremos de cada
   puntada es menor en el render.
@@ -73,5 +93,8 @@ El error del perfil de brillo a lo largo de las puntadas de satén bajó de 0,06
   con `--gloss` más alto el efecto Kajiya-Kay se acentúa.
 - **Colores del archivo.** En el diseño A, un hilo que el PES declara `#5c2625` aparece negro en
   la referencia. Para comparar se pasó `--colors`; el modelo no lo corrige.
+- **Manchas en satenes anchos.** Donde el satén cubre otras capas, el relieve de debajo produce
+  zonas algo más oscuras; Wilcom las ilumina uniformes. Bajar `relief_strength` las reduce, pero
+  empeora las demás referencias.
 - **Arqueo.** `loft` ≈ 0,59 mm es mayor de lo que haría un hilo real; reproduce el volumen
   exagerado de las referencias.

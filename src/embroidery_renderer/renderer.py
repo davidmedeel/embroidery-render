@@ -134,6 +134,7 @@ def render_with_gbuffer(
     t = lap("sombras", t)
 
     variation = shading.thread_variation(gb, stitches.count, options, rng)
+    variation *= shading.thread_cavity(gb, options)
     rgb = np.empty(gb.shape + (3,), np.float32)
     keep_debug = bool(options.debug_buffers)
     normals = np.empty(gb.shape + (3,), np.float32) if keep_debug else None

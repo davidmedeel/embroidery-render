@@ -33,7 +33,7 @@ imagen = render_file("diseno.pes", "vista.png", width=1600, bg="fabric")  # PIL.
 ```
 
 Los flags (`--width`, `--px-per-mm`, `--padding`, `--supersample`, `--thread-width`,
-`--twist-freq`, `--twist-depth`, `--shininess`, `--gloss`, `--ao-strength`, `--shadow-strength`,
+`--twist-freq`, `--twist-depth`, `--groove`, `--twist-groove`, `--shininess`, `--gloss`, `--ao-strength`, `--shadow-strength`,
 `--shadow-softness`, `--light-angle`, `--light-elevation`, `--bg`, `--fabric-color`, `--colors`,
 `--seed`, `--config`, `--debug-buffers`, `--timings`) están descritos en el
 [README en inglés](README.md#command-line) y en `embroidery-render --help`.

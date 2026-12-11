@@ -50,10 +50,19 @@ class GBuffer:
     alpha: NDArray[np.float32]  # (H, W) cobertura
     stitch_id: NDArray[np.int32]  # (H, W) índice de la puntada visible, -1 = fondo
     px_per_mm: float  # escala interna
+    # (H, W) posición dentro de la franja visible del hilo, 0 = lomo, 1 = borde.
+    # La rellena `pack_threads`; si es None se usa |v|.
+    strip: NDArray[np.float32] | None = None
 
     @property
     def shape(self) -> tuple[int, int]:
         return self.height.shape[0], self.height.shape[1]
+
+    def strip_pos(self) -> NDArray[np.float32]:
+        """Posición en la franja visible (0 lomo, 1 borde) o |v| si no hay empaquetado."""
+        if self.strip is not None:
+            return self.strip
+        return np.abs(self.v)
 
     def rows(self, sl: slice) -> GBuffer:
         """Vista (sin copia) de una franja de filas."""
@@ -66,6 +75,7 @@ class GBuffer:
             alpha=self.alpha[sl],
             stitch_id=self.stitch_id[sl],
             px_per_mm=self.px_per_mm,
+            strip=None if self.strip is None else self.strip[sl],
         )
 
 
@@ -410,6 +420,12 @@ def pack_threads(gb: GBuffer, lengths_mm: NDArray[np.float32], packing: float) -
     # h^(1 − PACK_FLATTEN): con 1 la franja conserva la curvatura del casquete que asoma
     # (pendientes en ±h); con 0 se reescala a un cilindro completo.
     packed = np.clip((v - c) / h ** (1.0 - PACK_FLATTEN), -1.0, 1.0)
+    # Posición normalizada en la franja visible (para el surco entre hilos).
+    strip = np.abs(v)
+    strip += packing * (np.clip(np.abs(v - c) / h, 0.0, 1.0) - strip)
+    full = np.abs(gb.v)
+    full[valid] = strip.astype(np.float32)
+    gb.strip = full
     gb.v[valid] = (v + packing * (packed - v)).astype(np.float32)
 
 
