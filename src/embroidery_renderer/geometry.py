@@ -1,0 +1,459 @@
+"""Rasterizado de las puntadas a un G-buffer.
+
+Cada puntada se pinta, en orden de cosido, sobre el slice de su bounding box.
+Hay dos implementaciones con la misma semántica:
+
+* NumPy puro (siempre disponible): bucle Python por puntada con el trabajo de
+  cada bbox vectorizado.
+* Numba (extra opcional `[fast]`): el mismo algoritmo compilado, ~30× más rápido.
+
+Se elige Numba si está instalado; `EMBROIDERY_RENDER_NO_NUMBA=1` fuerza NumPy.
+"""
+
+from __future__ import annotations
+
+import math
+import os
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+import numpy as np
+from numpy.typing import NDArray
+
+from .config import RenderOptions
+from .parser import StitchData
+
+# Ancho (px internos) de la rampa smoothstep que antialiasa el borde del hilo.
+EDGE_AA_PX = 1.0
+# El hilo sobresale de cada punto de aguja esta fracción de su radio, para que
+# las puntadas consecutivas se toquen sin dejar un hueco en el vértice.
+CAP_RATIO = 0.6
+# Fracción de la altura que conserva el hilo justo en el punto de aguja.
+TAPER_FLOOR = 0.25
+# Longitud (mm) a partir de la cual una puntada alcanza todo su arqueo (`loft`);
+# las más cortas se arquean en proporción, para no crear pendientes irreales.
+LOFT_FULL_LENGTH_MM = 3.0
+# Cobertura mínima para que una puntada se apropie del `stitch_id` de un píxel.
+ID_ALPHA_THRESHOLD = 0.5
+
+
+@dataclass
+class GBuffer:
+    """Buffers por píxel a resolución interna."""
+
+    color: NDArray[np.float32]  # (H, W, 3) RGB lineal
+    height: NDArray[np.float32]  # (H, W) altura en mm
+    tangent: NDArray[np.float32]  # (H, W, 2) dirección unitaria del hilo
+    u_mm: NDArray[np.float32]  # (H, W) distancia a lo largo de la puntada, mm
+    v: NDArray[np.float32]  # (H, W) distancia perpendicular normalizada [-1, 1]
+    alpha: NDArray[np.float32]  # (H, W) cobertura
+    stitch_id: NDArray[np.int32]  # (H, W) índice de la puntada visible, -1 = fondo
+    px_per_mm: float  # escala interna
+
+    @property
+    def shape(self) -> tuple[int, int]:
+        return self.height.shape[0], self.height.shape[1]
+
+    def rows(self, sl: slice) -> GBuffer:
+        """Vista (sin copia) de una franja de filas."""
+        return GBuffer(
+            color=self.color[sl],
+            height=self.height[sl],
+            tangent=self.tangent[sl],
+            u_mm=self.u_mm[sl],
+            v=self.v[sl],
+            alpha=self.alpha[sl],
+            stitch_id=self.stitch_id[sl],
+            px_per_mm=self.px_per_mm,
+        )
+
+
+@dataclass
+class Transform:
+    """Paso de mm del diseño a píxeles internos."""
+
+    scale: float  # px internos por mm
+    offset_x: float  # px
+    offset_y: float  # px
+    width: int  # ancho interno en px
+    height: int  # alto interno en px
+    out_width: int  # ancho final en px
+    out_height: int  # alto final en px
+
+
+DEFAULT_WIDTH_PX = 1200
+
+
+def compute_transform(bounds: tuple[float, float, float, float], opts: RenderOptions) -> Transform:
+    """Calcula el tamaño de salida y la escala interna a partir del bbox en mm."""
+    min_x, min_y, max_x, max_y = bounds
+    span_x = max(max_x - min_x, 1e-3) + 2.0 * opts.padding
+    span_y = max(max_y - min_y, 1e-3) + 2.0 * opts.padding
+    if opts.px_per_mm is not None:
+        ppm = float(opts.px_per_mm)
+        out_w = max(1, round(span_x * ppm))
+    else:
+        out_w = int(opts.width if opts.width is not None else DEFAULT_WIDTH_PX)
+        ppm = out_w / span_x
+    out_h = max(1, round(span_y * ppm))
+    ss = int(opts.supersample)
+    scale = ppm * ss
+    return Transform(
+        scale=scale,
+        offset_x=(opts.padding - min_x) * scale,
+        offset_y=(opts.padding - min_y) * scale,
+        width=out_w * ss,
+        height=out_h * ss,
+        out_width=out_w,
+        out_height=out_h,
+    )
+
+
+def _smoothstep01(t: NDArray[np.float32]) -> NDArray[np.float32]:
+    t = np.clip(t, 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def _raster_numpy(
+    p0: NDArray[np.float32],
+    p1: NDArray[np.float32],
+    col: NDArray[np.float32],
+    color_pm: NDArray[np.float32],
+    height: NDArray[np.float32],
+    tan_pm: NDArray[np.float32],
+    u_pm: NDArray[np.float32],
+    v_pm: NDArray[np.float32],
+    alpha: NDArray[np.float32],
+    sid: NDArray[np.int32],
+    radius: float,
+    thread_h: float,
+    taper_px: float,
+    compress: float,
+    max_h: float,
+    inv_scale: float,
+    loft: float,
+    loft_shape: float,
+) -> None:
+    """Implementación de referencia en NumPy (ver `_raster_scalar` para la versión compilada)."""
+    hh, ww = height.shape
+    cap = radius * CAP_RATIO
+    margin = radius + cap + EDGE_AA_PX + 1.0
+    f32 = np.float32
+    for i in range(p0.shape[0]):
+        x0, y0 = float(p0[i, 0]), float(p0[i, 1])
+        x1, y1 = float(p1[i, 0]), float(p1[i, 1])
+        dx, dy = x1 - x0, y1 - y0
+        length = math.hypot(dx, dy)
+        if length < 1e-6:
+            continue
+        tx, ty = dx / length, dy / length
+        xa = max(int(math.floor(min(x0, x1) - margin)), 0)
+        xb = min(int(math.ceil(max(x0, x1) + margin)) + 1, ww)
+        ya = max(int(math.floor(min(y0, y1) - margin)), 0)
+        yb = min(int(math.ceil(max(y0, y1) + margin)) + 1, hh)
+        if xa >= xb or ya >= yb:
+            continue
+        rx = (np.arange(xa, xb, dtype=f32) + f32(0.5 - x0))[None, :]
+        ry = (np.arange(ya, yb, dtype=f32) + f32(0.5 - y0))[:, None]
+        along = rx * f32(tx) + ry * f32(ty)
+        perp = ry * f32(tx) - rx * f32(ty)
+        d_end = np.minimum(along + f32(cap), f32(length + cap) - along)
+        a = _smoothstep01((f32(radius) - np.abs(perp)) / f32(EDGE_AA_PX) + f32(0.5))
+        a *= _smoothstep01(d_end / f32(EDGE_AA_PX) + f32(0.5))
+        a_sum = float(a.sum())
+        if a_sum <= 0.0:
+            continue
+        sl = (slice(ya, yb), slice(xa, xb))
+        h_old = height[sl]
+        # Relieve: el hilo se apoya sobre la media de lo que tiene debajo, aplastado.
+        base = compress * float((h_old * a).sum()) / a_sum
+        v = np.clip(perp / f32(radius), -1.0, 1.0)
+        taper_len = min(taper_px, 0.5 * (length + 2.0 * cap))
+        taper = f32(TAPER_FLOOR) + f32(1.0 - TAPER_FLOOR) * _smoothstep01(d_end / f32(taper_len))
+        u_px = np.clip(along, 0.0, f32(length))
+        amp = loft * min(1.0, length * inv_scale / LOFT_FULL_LENGTH_MM)
+        arch = f32(amp) * np.maximum(np.sin(u_px * f32(math.pi / length)), 0.0) ** f32(loft_shape)
+        h_new = np.minimum(
+            f32(base) + f32(thread_h) * np.sqrt(1.0 - v * v) * taper + arch, f32(max_h)
+        )
+        covered = a > 0.0
+        height[sl] = np.where(covered, np.maximum(h_old, h_new), h_old)
+        inv = 1.0 - a
+        cp = color_pm[sl]
+        cp *= inv[..., None]
+        cp += a[..., None] * col[i]
+        tp = tan_pm[sl]
+        tp *= inv[..., None]
+        tp[..., 0] += a * f32(tx)
+        tp[..., 1] += a * f32(ty)
+        up = u_pm[sl]
+        up *= inv
+        up += a * (u_px * f32(inv_scale))
+        vp = v_pm[sl]
+        vp *= inv
+        vp += a * v
+        ap = alpha[sl]
+        ap *= inv
+        ap += a
+        sid[sl][a >= ID_ALPHA_THRESHOLD] = i
+
+
+def _raster_scalar(  # pragma: no cover - se ejecuta compilada por numba
+    p0: NDArray[np.float32],
+    p1: NDArray[np.float32],
+    col: NDArray[np.float32],
+    color_pm: NDArray[np.float32],
+    height: NDArray[np.float32],
+    tan_pm: NDArray[np.float32],
+    u_pm: NDArray[np.float32],
+    v_pm: NDArray[np.float32],
+    alpha: NDArray[np.float32],
+    sid: NDArray[np.int32],
+    radius: float,
+    thread_h: float,
+    taper_px: float,
+    compress: float,
+    max_h: float,
+    inv_scale: float,
+    loft: float,
+    loft_shape: float,
+) -> None:
+    """Mismo algoritmo que `_raster_numpy`, escrito con bucles escalares para numba."""
+    hh, ww = height.shape
+    cap = radius * CAP_RATIO
+    margin = radius + cap + EDGE_AA_PX + 1.0
+    for i in range(p0.shape[0]):
+        x0 = p0[i, 0]
+        y0 = p0[i, 1]
+        dx = p1[i, 0] - x0
+        dy = p1[i, 1] - y0
+        length = math.sqrt(dx * dx + dy * dy)
+        if length < 1e-6:
+            continue
+        tx = dx / length
+        ty = dy / length
+        xa = max(int(math.floor(min(x0, p1[i, 0]) - margin)), 0)
+        xb = min(int(math.ceil(max(x0, p1[i, 0]) + margin)) + 1, ww)
+        ya = max(int(math.floor(min(y0, p1[i, 1]) - margin)), 0)
+        yb = min(int(math.ceil(max(y0, p1[i, 1]) + margin)) + 1, hh)
+        if xa >= xb or ya >= yb:
+            continue
+        reach = radius + EDGE_AA_PX
+        # Pasada 1: altura media bajo la huella.
+        a_sum = 0.0
+        h_sum = 0.0
+        for y in range(ya, yb):
+            ry = y + 0.5 - y0
+            # Tramo de la fila que corta el rectángulo girado de la puntada.
+            lo_x = float(xa)
+            hi_x = float(xb)
+            if abs(ty) > 1e-6:
+                e0 = (ry * tx - reach) / ty
+                e1 = (ry * tx + reach) / ty
+                lo_x = max(lo_x, min(e0, e1) + x0 - 1.0)
+                hi_x = min(hi_x, max(e0, e1) + x0 + 1.0)
+            if abs(tx) > 1e-6:
+                e0 = (-cap - 1.0 - ry * ty) / tx
+                e1 = (length + cap + 1.0 - ry * ty) / tx
+                lo_x = max(lo_x, min(e0, e1) + x0 - 1.0)
+                hi_x = min(hi_x, max(e0, e1) + x0 + 1.0)
+            if hi_x <= lo_x:
+                continue
+            for x in range(int(lo_x), min(int(hi_x) + 1, xb)):
+                rx = x + 0.5 - x0
+                perp = ry * tx - rx * ty
+                e = (radius - abs(perp)) / EDGE_AA_PX + 0.5
+                if e <= 0.0:
+                    continue
+                along = rx * tx + ry * ty
+                d_end = min(along + cap, length + cap - along)
+                f = d_end / EDGE_AA_PX + 0.5
+                if f <= 0.0:
+                    continue
+                e = min(e, 1.0)
+                f = min(f, 1.0)
+                a = (e * e * (3.0 - 2.0 * e)) * (f * f * (3.0 - 2.0 * f))
+                a_sum += a
+                h_sum += a * height[y, x]
+        if a_sum <= 0.0:
+            continue
+        base = compress * h_sum / a_sum
+        taper_len = min(taper_px, 0.5 * (length + 2.0 * cap))
+        amp = loft * min(1.0, length * inv_scale / LOFT_FULL_LENGTH_MM)
+        c0 = col[i, 0]
+        c1 = col[i, 1]
+        c2 = col[i, 2]
+        # Pasada 2: escritura.
+        for y in range(ya, yb):
+            ry = y + 0.5 - y0
+            # Tramo de la fila que corta el rectángulo girado de la puntada.
+            lo_x = float(xa)
+            hi_x = float(xb)
+            if abs(ty) > 1e-6:
+                e0 = (ry * tx - reach) / ty
+                e1 = (ry * tx + reach) / ty
+                lo_x = max(lo_x, min(e0, e1) + x0 - 1.0)
+                hi_x = min(hi_x, max(e0, e1) + x0 + 1.0)
+            if abs(tx) > 1e-6:
+                e0 = (-cap - 1.0 - ry * ty) / tx
+                e1 = (length + cap + 1.0 - ry * ty) / tx
+                lo_x = max(lo_x, min(e0, e1) + x0 - 1.0)
+                hi_x = min(hi_x, max(e0, e1) + x0 + 1.0)
+            if hi_x <= lo_x:
+                continue
+            for x in range(int(lo_x), min(int(hi_x) + 1, xb)):
+                rx = x + 0.5 - x0
+                perp = ry * tx - rx * ty
+                e = (radius - abs(perp)) / EDGE_AA_PX + 0.5
+                if e <= 0.0:
+                    continue
+                along = rx * tx + ry * ty
+                d_end = min(along + cap, length + cap - along)
+                f = d_end / EDGE_AA_PX + 0.5
+                if f <= 0.0:
+                    continue
+                e = min(e, 1.0)
+                f = min(f, 1.0)
+                a = (e * e * (3.0 - 2.0 * e)) * (f * f * (3.0 - 2.0 * f))
+                if a <= 0.0:
+                    continue
+                v = perp / radius
+                if v > 1.0:
+                    v = 1.0
+                elif v < -1.0:
+                    v = -1.0
+                t = d_end / taper_len
+                if t < 0.0:
+                    t = 0.0
+                elif t > 1.0:
+                    t = 1.0
+                taper = TAPER_FLOOR + (1.0 - TAPER_FLOOR) * (t * t * (3.0 - 2.0 * t))
+                uu = along
+                if uu < 0.0:
+                    uu = 0.0
+                elif uu > length:
+                    uu = length
+                h_new = (
+                    base
+                    + thread_h * math.sqrt(1.0 - v * v) * taper
+                    + amp * max(math.sin(uu * math.pi / length), 0.0) ** loft_shape
+                )
+                if h_new > max_h:
+                    h_new = max_h
+                if h_new > height[y, x]:
+                    height[y, x] = h_new
+                inv = 1.0 - a
+                color_pm[y, x, 0] = color_pm[y, x, 0] * inv + a * c0
+                color_pm[y, x, 1] = color_pm[y, x, 1] * inv + a * c1
+                color_pm[y, x, 2] = color_pm[y, x, 2] * inv + a * c2
+                tan_pm[y, x, 0] = tan_pm[y, x, 0] * inv + a * tx
+                tan_pm[y, x, 1] = tan_pm[y, x, 1] * inv + a * ty
+                u_pm[y, x] = u_pm[y, x] * inv + a * uu * inv_scale
+                v_pm[y, x] = v_pm[y, x] * inv + a * v
+                alpha[y, x] = alpha[y, x] * inv + a
+                if a >= ID_ALPHA_THRESHOLD:
+                    sid[y, x] = i
+
+
+RasterKernel = Callable[..., None]
+
+
+def _select_kernel() -> tuple[RasterKernel, str]:
+    """Devuelve el kernel disponible más rápido y su nombre."""
+    if os.environ.get("EMBROIDERY_RENDER_NO_NUMBA", "") not in ("", "0"):
+        return _raster_numpy, "numpy"
+    try:
+        import numba
+    except Exception:  # numba ausente o incompatible con este NumPy
+        return _raster_numpy, "numpy"
+    try:
+        compiled: Any = numba.njit(cache=True, nogil=True)(_raster_scalar)
+    except Exception:
+        return _raster_numpy, "numpy"
+    return compiled, "numba"
+
+
+_KERNEL: tuple[RasterKernel, str] | None = None
+
+
+def raster_backend(force_numpy: bool = False) -> tuple[RasterKernel, str]:
+    """Kernel de rasterizado en uso (`numba` o `numpy`)."""
+    global _KERNEL
+    if force_numpy:
+        return _raster_numpy, "numpy"
+    if _KERNEL is None:
+        _KERNEL = _select_kernel()
+    return _KERNEL
+
+
+def rasterize(
+    stitches: StitchData,
+    transform: Transform,
+    opts: RenderOptions,
+    *,
+    force_numpy: bool = False,
+) -> GBuffer:
+    """Pinta todas las puntadas en orden de cosido y devuelve el G-buffer.
+
+    Perfil de cada hilo: `h = thread_h · sqrt(1 − v²) · taper(u) + loft · sin(π·u/L)^q`
+    (el segundo término es el arqueo de la puntada entre sus dos puntos de aguja).
+    Acumulación: `base = compress · mean(height bajo la huella)`,
+    `h_new = min(base + h, max_height)` y `height = max(old, h_new)`.
+    Color, tangente, `u` y `v` se mezclan con alpha («over» premultiplicado).
+    """
+    hh, ww = transform.height, transform.width
+    s = np.float32(transform.scale)
+    off = np.array([transform.offset_x, transform.offset_y], dtype=np.float32)
+    order = np.argsort(stitches.order, kind="stable")
+    p0 = np.ascontiguousarray(stitches.p0[order] * s + off, dtype=np.float32)
+    p1 = np.ascontiguousarray(stitches.p1[order] * s + off, dtype=np.float32)
+    col = np.ascontiguousarray(stitches.color[order], dtype=np.float32)
+
+    color_pm = np.zeros((hh, ww, 3), np.float32)
+    height = np.zeros((hh, ww), np.float32)
+    tan_pm = np.zeros((hh, ww, 2), np.float32)
+    u_pm = np.zeros((hh, ww), np.float32)
+    v_pm = np.zeros((hh, ww), np.float32)
+    alpha = np.zeros((hh, ww), np.float32)
+    sid = np.full((hh, ww), -1, np.int32)
+
+    width_px = opts.thread_width * transform.scale
+    kernel, _ = raster_backend(force_numpy)
+    kernel(
+        p0, p1, col, color_pm, height, tan_pm, u_pm, v_pm, alpha, sid,
+        float(width_px / 2.0),
+        float(opts.thread_width * opts.thread_height),
+        float(opts.taper_length * transform.scale),
+        float(opts.compress),
+        float(opts.max_height),
+        float(1.0 / transform.scale),
+        float(opts.loft),
+        float(opts.loft_shape),
+    )  # fmt: skip
+    if not np.array_equal(order, np.arange(order.size)):
+        # Los ids del kernel son posiciones en el orden de pintado: se devuelven
+        # a índices de `stitches`.
+        lut = np.concatenate([order.astype(np.int32), np.array([-1], np.int32)])
+        sid = lut[sid]
+
+    # De premultiplicado a valores directos.
+    inv_a = np.zeros_like(alpha)
+    np.divide(1.0, alpha, out=inv_a, where=alpha > 1e-6)
+    color_pm *= inv_a[..., None]
+    u_pm *= inv_a
+    v_pm *= inv_a
+    np.clip(v_pm, -1.0, 1.0, out=v_pm)
+    norm = np.sqrt(tan_pm[..., 0] ** 2 + tan_pm[..., 1] ** 2)
+    np.maximum(norm, 1e-6, out=norm)
+    tan_pm /= norm[..., None]
+    return GBuffer(
+        color=color_pm,
+        height=height,
+        tangent=tan_pm,
+        u_mm=u_pm,
+        v=v_pm,
+        alpha=alpha,
+        stitch_id=sid,
+        px_per_mm=float(transform.scale),
+    )

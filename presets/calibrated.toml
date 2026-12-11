@@ -1,0 +1,23 @@
+# Valores calibrados contra dos referencias (ver CALIBRATION.md).
+# Coinciden con los valores por defecto de RenderOptions.
+
+[render]
+ambient = 0.515
+ao_strength = 0.5
+diffuse = 0.875
+gloss = 17.85
+light_angle = 60.0
+light_elevation = 50.0
+loft = 0.55
+loft_shape = 1.8
+shadow_softness = 0.595
+shadow_strength = 0.85
+shininess = 0.2825
+spec_across = 1.415
+spec_tinted = 1.85
+taper_length = 0.66
+thread_noise = 0.06
+thread_width = 0.42
+twist_depth = 0.06
+twist_freq = 1.5
+wrap = 0.05

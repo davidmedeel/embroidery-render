@@ -1,0 +1,249 @@
+"""Normales con torsión, difuso envuelto y especular anisotrópico (Kajiya-Kay).
+
+Convención de ejes: x hacia la derecha, y hacia abajo (como la imagen) y z hacia
+el espectador. La vista es ortográfica, `V = (0, 0, 1)`.
+"""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+from numpy.typing import NDArray
+from scipy import ndimage
+
+from .config import RenderOptions
+from .geometry import CAP_RATIO, LOFT_FULL_LENGTH_MM, TAPER_FLOOR, GBuffer
+from .parallel import run_all
+
+FloatArray = NDArray[np.float32]
+
+# |v| máximo al evaluar la normal del cilindro: evita pendientes infinitas en el borde.
+CYLINDER_V_LIMIT = 0.92
+# El relieve macro se obtiene del height buffer suavizado con este sigma (× ancho
+# de hilo) para no contar dos veces el perfil del cilindro, que ya es analítico.
+RELIEF_BLUR_WIDTHS = 0.35
+# Lóbulo secundario (TRT simplificado): desplazamiento a lo largo de T, exponente
+# más ancho y pesos relativos de ambos lóbulos.
+SECONDARY_SHIFT = 0.25
+SECONDARY_GLOSS_RATIO = 0.25
+# Reparto del ruido de hilo entre variación por puntada y grano de fibra.
+STITCH_JITTER_SHARE = 0.6
+GRAIN_SHARE = 0.9
+GRAIN_BLUR_PX = 0.6
+
+
+def light_vectors(opts: RenderOptions) -> tuple[FloatArray, FloatArray]:
+    """Devuelve `L` (hacia la luz) y `H = normalize(L + V)`.
+
+    El azimut se mide en sentido matemático con y hacia arriba; 135° es una luz
+    que llega desde arriba a la izquierda, es decir `L.xy = (-0.71, -0.71)` en
+    coordenadas de imagen.
+    """
+    az = math.radians(opts.light_angle)
+    el = math.radians(opts.light_elevation)
+    light = np.array(
+        [math.cos(el) * math.cos(az), -math.cos(el) * math.sin(az), math.sin(el)], np.float32
+    )
+    half = light + np.array([0.0, 0.0, 1.0], np.float32)
+    half /= np.linalg.norm(half)
+    return light, half.astype(np.float32)
+
+
+def along_slope(gb: GBuffer, lengths_mm: FloatArray, opts: RenderOptions) -> FloatArray:
+    """Pendiente analítica `∂h/∂u` del eje del hilo (mm/mm).
+
+    Deriva el perfil del G-buffer: `thread_h · sqrt(1 − v²) · taper'(u)
+    + amp · q · sin(π·u/L)^(q−1) · cos(π·u/L) · π/L`,
+    con `amp = loft · min(1, L / LOFT_FULL_LENGTH_MM)`.
+    Positiva cuando el hilo sube al avanzar en el sentido de cosido.
+    """
+    lut = np.concatenate([lengths_mm.astype(np.float32), np.zeros(1, np.float32)])
+    length = lut[gb.stitch_id]
+    safe_len = np.maximum(length, 1e-3)
+    u = gb.u_mm
+    cap = np.float32(0.5 * opts.thread_width * CAP_RATIO)
+    taper_len = np.minimum(np.float32(opts.taper_length), 0.5 * (safe_len + 2.0 * cap))
+    d_start = u + cap
+    d_stop = length + cap - u
+    t = np.clip(np.minimum(d_start, d_stop) / taper_len, 0.0, 1.0)
+    d_taper = np.float32(1.0 - TAPER_FLOOR) * 6.0 * t * (1.0 - t) / taper_len
+    d_taper *= np.where(d_start <= d_stop, 1.0, -1.0).astype(np.float32)
+    thread_h = np.float32(opts.thread_width * opts.thread_height)
+    slope = thread_h * np.sqrt(np.maximum(1.0 - gb.v * gb.v, 0.0)) * d_taper
+    amp = np.float32(opts.loft) * np.minimum(1.0, length / np.float32(LOFT_FULL_LENGTH_MM))
+    q = np.float32(opts.loft_shape)
+    x = np.float32(math.pi) * np.clip(u / safe_len, 0.0, 1.0)
+    # d/du [amp · sin(x)^q] = amp · q · sin(x)^(q−1) · cos(x) · π/L
+    slope += (
+        amp
+        * q
+        * np.maximum(np.sin(x), 0.0) ** (q - np.float32(1.0))
+        * np.cos(x)
+        * (np.float32(math.pi) / safe_len)
+    )
+    slope[length <= 0.0] = 0.0
+    return slope.astype(np.float32)
+
+
+def relief_gradient(gb: GBuffer, opts: RenderOptions) -> tuple[FloatArray, FloatArray]:
+    """Gradiente Sobel `(∂h/∂x, ∂h/∂y)` del height buffer suavizado, en mm/mm.
+
+    Se suaviza con `RELIEF_BLUR_WIDTHS` anchos de hilo para que solo aporte el
+    relieve de las superposiciones. Sobel devuelve 8× la derivada por píxel;
+    multiplicar por `px_per_mm / 8` la deja adimensional.
+    """
+    sigma = max(RELIEF_BLUR_WIDTHS * opts.thread_width * gb.px_per_mm, 0.5)
+    smooth = ndimage.gaussian_filter(gb.height, sigma, mode="nearest")
+    k = np.float32(opts.relief_strength * gb.px_per_mm / 8.0)
+    gx, gy = run_all(
+        [
+            lambda: ndimage.sobel(smooth, axis=1, mode="nearest"),
+            lambda: ndimage.sobel(smooth, axis=0, mode="nearest"),
+        ]
+    )
+    gx *= k
+    gy *= k
+    return gx, gy
+
+
+def normals_from(
+    gb: GBuffer,
+    lengths_mm: FloatArray,
+    grad: tuple[FloatArray, FloatArray],
+    opts: RenderOptions,
+) -> FloatArray:
+    """Normal por píxel: cilindro analítico + arqueo + relieve Sobel + torsión.
+
+    * Cilindro: con `B = (-t_y, t_x)` la perpendicular al hilo,
+      `N_c = v·B + sqrt(1 − v²)·Z`, o en forma de pendiente `v / sqrt(1 − v²)` sobre B.
+    * Arqueo: la pendiente `∂h/∂u` de `along_slope` inclina la normal sobre T.
+    * Relieve: `N_r ∝ (−∂h/∂x, −∂h/∂y, 1)` con el gradiente de `relief_gradient`.
+      Las tres pendientes se suman y se normaliza.
+    * Torsión: se rota N alrededor de la tangente T un ángulo
+      `θ = twist_depth · sin(2π · twist_freq · (u + v·(w/2)·tan α))`,
+      es decir `N' = N·cos θ + (T × N)·sin θ` (Rodrigues con T ⟂ N).
+    """
+    gx, gy = grad
+    tx = gb.tangent[..., 0]
+    ty = gb.tangent[..., 1]
+    v = np.clip(gb.v, -CYLINDER_V_LIMIT, CYLINDER_V_LIMIT)
+    slope = v / np.sqrt(1.0 - v * v)
+
+    n = np.empty(gb.height.shape + (3,), np.float32)
+    s_u = along_slope(gb, lengths_mm, opts)
+    n[..., 0] = -ty * slope - tx * s_u - gx
+    n[..., 1] = tx * slope - ty * s_u - gy
+    n[..., 2] = 1.0
+    n /= np.sqrt(n[..., 0] ** 2 + n[..., 1] ** 2 + 1.0)[..., None]
+
+    if opts.twist_depth != 0.0 and opts.twist_freq != 0.0:
+        half_w = 0.5 * opts.thread_width
+        tan_a = math.tan(math.radians(opts.twist_angle))
+        phase = (gb.u_mm + gb.v * np.float32(half_w * tan_a)) * np.float32(
+            2.0 * math.pi * opts.twist_freq
+        )
+        theta = np.float32(opts.twist_depth) * np.sin(phase)
+        cos_t = np.cos(theta)
+        sin_t = np.sin(theta)
+        nx, ny, nz = n[..., 0].copy(), n[..., 1].copy(), n[..., 2].copy()
+        # T × N con T = (tx, ty, 0)
+        n[..., 0] = nx * cos_t + (ty * nz) * sin_t
+        n[..., 1] = ny * cos_t - (tx * nz) * sin_t
+        n[..., 2] = nz * cos_t + (tx * ny - ty * nx) * sin_t
+        n /= np.sqrt((n * n).sum(axis=-1))[..., None]
+    return n
+
+
+def compute_normals(gb: GBuffer, lengths_mm: FloatArray, opts: RenderOptions) -> FloatArray:
+    """Atajo: `normals_from` con el gradiente de `relief_gradient` (imagen completa)."""
+    return normals_from(gb, lengths_mm, relief_gradient(gb, opts), opts)
+
+
+def wrapped_diffuse(n: FloatArray, light: FloatArray, wrap: float) -> FloatArray:
+    """Lambert envuelto: `max(0, (N·L + wrap) / (1 + wrap))`."""
+    ndl = n @ light
+    return np.maximum((ndl + np.float32(wrap)) / np.float32(1.0 + wrap), 0.0).astype(np.float32)
+
+
+def kajiya_kay(
+    n: FloatArray, tangent: FloatArray, half: FloatArray, opts: RenderOptions
+) -> tuple[FloatArray, FloatArray]:
+    """Especular Kajiya-Kay con dos lóbulos. Devuelve (primario, secundario).
+
+    La tangente 2D se eleva a 3D y se ortogonaliza contra N:
+    `T = normalize(T₀ − N·(N·T₀))`. Con `TH = T·H`:
+
+    * primario: `sqrt(1 − TH²)^gloss`, máximo cuando el hilo es perpendicular a H;
+    * secundario: igual con `T' = normalize(T + shift·N)` y exponente
+      `gloss · SECONDARY_GLOSS_RATIO` (más ancho); se tiñe con el color del hilo.
+
+    Ambos se multiplican por `max(0, N·H)^spec_across`, que concentra el brillo
+    en el lomo del cilindro (Kajiya-Kay puro es constante a lo ancho del hilo).
+    """
+    tx = tangent[..., 0]
+    ty = tangent[..., 1]
+    n_dot_t = n[..., 0] * tx + n[..., 1] * ty
+    t3 = np.empty_like(n)
+    t3[..., 0] = tx - n[..., 0] * n_dot_t
+    t3[..., 1] = ty - n[..., 1] * n_dot_t
+    t3[..., 2] = -n[..., 2] * n_dot_t
+    t3 /= np.maximum(np.sqrt((t3 * t3).sum(axis=-1)), 1e-6)[..., None]
+
+    th = t3 @ half
+    nh = np.maximum(n @ half, 0.0)
+    across = nh ** np.float32(opts.spec_across)
+    primary = np.sqrt(np.maximum(1.0 - th * th, 0.0)) ** np.float32(opts.gloss) * across
+
+    shift = np.float32(SECONDARY_SHIFT)
+    th2 = (np.abs(th) + shift * nh) / np.float32(math.sqrt(1.0 + SECONDARY_SHIFT**2))
+    secondary = np.sqrt(np.maximum(1.0 - th2 * th2, 0.0)) ** np.float32(
+        max(opts.gloss * SECONDARY_GLOSS_RATIO, 1.0)
+    ) * np.sqrt(across)
+    return primary.astype(np.float32), secondary.astype(np.float32)
+
+
+def thread_variation(
+    gb: GBuffer, n_stitches: int, opts: RenderOptions, rng: np.random.Generator
+) -> FloatArray:
+    """Multiplicador de albedo: variación por puntada + grano de fibra, desde la seed."""
+    if opts.thread_noise <= 0.0:
+        return np.ones(gb.height.shape, np.float32)
+    jitter = rng.uniform(-1.0, 1.0, n_stitches + 1).astype(np.float32)
+    jitter[-1] = 0.0  # stitch_id = -1 (fondo)
+    per_stitch = jitter[gb.stitch_id]
+    grain = rng.standard_normal(gb.height.shape, dtype=np.float32)
+    grain = ndimage.gaussian_filter(grain, GRAIN_BLUR_PX * max(gb.px_per_mm / 12.0, 1.0))
+    grain /= max(float(grain.std()), 1e-6)
+    out = 1.0 + np.float32(opts.thread_noise) * (
+        np.float32(STITCH_JITTER_SHARE) * per_stitch + np.float32(GRAIN_SHARE) * grain * 0.5
+    )
+    return np.clip(out, 0.2, 1.8).astype(np.float32)
+
+
+def compose_lighting(
+    albedo: FloatArray,
+    ao: FloatArray,
+    diffuse: FloatArray,
+    primary: FloatArray,
+    secondary: FloatArray,
+    shadow: FloatArray,
+    opts: RenderOptions,
+) -> tuple[FloatArray, FloatArray]:
+    """`color · (ambient · AO + k_d · diffuse) · shadow + spec · shadow`.
+
+    `spec = shininess · (spec_white · primario · blanco
+    + spec_tinted · secundario · tinte)`, con `tinte` a medio camino entre
+    el color del hilo y el blanco. Devuelve (rgb lineal, especular rgb).
+    """
+    body = (np.float32(opts.ambient) * ao + np.float32(opts.diffuse) * diffuse) * shadow
+    rgb = albedo * body[..., None]
+    tint = 0.5 * albedo + 0.5 * np.sqrt(np.clip(albedo, 0.0, 1.0))
+    spec = np.float32(opts.shininess) * (
+        np.float32(opts.spec_white) * primary[..., None]
+        + np.float32(opts.spec_tinted) * secondary[..., None] * tint
+    )
+    # El especular se atenúa en las hendiduras igual que la luz directa.
+    spec *= (shadow * (0.35 + 0.65 * ao))[..., None]
+    rgb += spec
+    return rgb.astype(np.float32), spec.astype(np.float32)

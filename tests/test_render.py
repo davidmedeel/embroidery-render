@@ -1,0 +1,237 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
+import pytest
+from conftest import FORMATS, jumps_and_trims, tatami_fill, two_layers
+
+from embroidery_renderer import EmbroideryError, RenderOptions, render_file, render_pattern
+from embroidery_renderer import geometry as geo
+from embroidery_renderer.cli import main as cli_main
+from embroidery_renderer.colorspace import linear_to_srgb, srgb_to_linear
+from embroidery_renderer.config import load_preset, make_options
+from embroidery_renderer.parser import DEFAULT_PALETTE, extract_stitches, load_stitches
+
+Files = dict[tuple[str, str], Path]
+FAST = {"supersample": 1, "px_per_mm": 10.0, "padding": 2.0}
+
+
+def _alpha(img) -> np.ndarray:  # type: ignore[no-untyped-def]
+    return np.asarray(img)[..., 3]
+
+
+# ------------------------------------------------------------------------- lectura
+@pytest.mark.parametrize("ext", FORMATS)
+@pytest.mark.parametrize("name", ["satin", "tatami", "layers", "jumps"])
+def test_all_formats_are_read(pattern_files: Files, name: str, ext: str) -> None:
+    st = load_stitches(pattern_files[(name, ext)])
+    assert st.count > 20
+    assert st.p0.shape == st.p1.shape == (st.count, 2)
+    assert st.color.shape == (st.count, 3)
+    assert np.all(np.diff(st.order) > 0)
+    assert float(st.lengths.min()) > 0.0
+
+
+@pytest.mark.parametrize("ext", [".dst", ".exp"])
+def test_colorless_formats_use_default_palette_and_warn(
+    pattern_files: Files, ext: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    st = load_stitches(pattern_files[("tatami", ext)])
+    assert "paleta por defecto" in capsys.readouterr().err
+    first = int(DEFAULT_PALETTE[0].lstrip("#"), 16)
+    expected = np.array([first >> 16 & 255, first >> 8 & 255, first & 255]) / 255.0
+    assert np.allclose(st.palette_srgb[0], expected, atol=1e-6)
+
+
+@pytest.mark.parametrize("ext", [".dst", ".exp"])
+def test_colors_override(
+    pattern_files: Files, ext: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    st = load_stitches(pattern_files[("tatami", ext)], colors=("#ff0000",))
+    assert "paleta por defecto" not in capsys.readouterr().err
+    assert np.allclose(st.palette_srgb[0], [1.0, 0.0, 0.0])
+
+
+@pytest.mark.parametrize("ext", [".pes", ".jef"])
+def test_color_formats_keep_thread_colors(pattern_files: Files, ext: str) -> None:
+    st = load_stitches(pattern_files[("layers", ext)])
+    assert len(np.unique(st.thread_index)) == 2
+    first, second = st.palette_srgb[0], st.palette_srgb[1]
+    assert first[2] > first[0]  # azul
+    assert second[0] > second[2]  # amarillo anaranjado
+
+
+def test_segments_do_not_cross_jumps() -> None:
+    st = extract_stitches(jumps_and_trims())
+    # 3 barras de 11 puntos -> 10 segmentos cada una, ninguno horizontal.
+    assert st.count == 30
+    assert float(np.abs(st.p1[:, 0] - st.p0[:, 0]).max()) < 1e-3
+
+
+# -------------------------------------------------------------------------- render
+@pytest.mark.parametrize("ext", FORMATS)
+def test_pixel_between_jump_ends_is_background(pattern_files: Files, ext: str) -> None:
+    img = render_file(pattern_files[("jumps", ext)], colors="#118833", **FAST)
+    a = _alpha(img)
+    h, w = a.shape
+    cols = a.max(axis=0) > 128
+    # Tres barras separadas: entre ellas, columnas enteras de fondo.
+    xs = np.nonzero(cols)[0]
+    gaps = np.nonzero(np.diff(xs) > 20)[0]
+    assert len(gaps) == 2
+    for g in gaps:
+        mid = (xs[g] + xs[g + 1]) // 2
+        assert a[:, mid - 5 : mid + 6].max() == 0
+    assert a[h // 2, w // 2] > 0 or cols[w // 2]  # la barra central existe
+
+
+def test_overlap_is_higher_than_single_layer() -> None:
+    opts = RenderOptions(**FAST)
+    single = extract_stitches(tatami_fill(24.0, 12.0))
+    double = extract_stitches(two_layers())
+    gb1 = geo.rasterize(single, geo.compute_transform(single.bounds, opts), opts)
+    gb2 = geo.rasterize(double, geo.compute_transform(double.bounds, opts), opts)
+    s = gb2.px_per_mm
+    # Centro de la capa superior: x 8..16 mm, y 3..9 mm (más el padding de 2 mm).
+    box = (slice(int(6 * s), int(10 * s)), slice(int(11 * s), int(17 * s)))
+    assert float(gb2.height[box].mean()) > float(gb1.height[box].mean()) * 1.15
+    # Fuera de la superposición la altura no cambia.
+    outside = (slice(int(6 * s), int(10 * s)), slice(int(3 * s), int(7 * s)))
+    assert np.allclose(gb2.height[outside], gb1.height[outside], atol=1e-5)
+
+
+def test_transparent_background_has_zero_alpha(pattern_files: Files) -> None:
+    img = render_file(pattern_files[("satin", ".pes")], bg="transparent", **FAST)
+    a = _alpha(img)
+    assert a[0, 0] == 0 and a[-1, -1] == 0 and a[0, -1] == 0
+    assert a.max() == 255
+    rgba = np.asarray(img)
+    assert np.all(rgba[a == 0] == 0)
+
+
+@pytest.mark.parametrize("bg", ["#336699", "fabric"])
+def test_opaque_backgrounds(pattern_files: Files, bg: str) -> None:
+    img = render_file(pattern_files[("satin", ".pes")], bg=bg, **FAST)
+    assert _alpha(img).min() == 255
+    if bg.startswith("#"):
+        assert tuple(np.asarray(img)[0, 0, :3]) == (0x33, 0x66, 0x99)
+
+
+def test_output_size(pattern_files: Files) -> None:
+    path = pattern_files[("tatami", ".pes")]
+    x0, y0, x1, y1 = load_stitches(path).bounds
+    w_mm, h_mm = x1 - x0, y1 - y0
+    assert w_mm == pytest.approx(20.0, abs=0.2)
+    img = render_file(path, width=300, padding=0.0, supersample=2)
+    assert img.size == (300, round(h_mm * 300 / w_mm))
+    img = render_file(path, px_per_mm=8.0, padding=5.0, supersample=1)
+    assert img.size == (round((w_mm + 10) * 8), round((h_mm + 10) * 8))
+    assert img.mode == "RGBA"
+
+
+def test_render_is_deterministic(pattern_files: Files) -> None:
+    path = pattern_files[("layers", ".pes")]
+    a = render_file(path, seed=7, bg="fabric", **FAST)
+    b = render_file(path, seed=7, bg="fabric", **FAST)
+    c = render_file(path, seed=8, bg="fabric", **FAST)
+    assert a.tobytes() == b.tobytes()
+    assert a.tobytes() != c.tobytes()
+
+
+def test_render_pattern_api() -> None:
+    img = render_pattern(tatami_fill(), RenderOptions(width=200, supersample=1))
+    assert img.size[0] == 200 and img.mode == "RGBA"
+
+
+def test_numpy_and_numba_kernels_agree() -> None:
+    _, name = geo.raster_backend()
+    if name != "numba":
+        pytest.skip("numba no está instalado")
+    st = extract_stitches(two_layers())
+    opts = RenderOptions(**FAST)
+    tr = geo.compute_transform(st.bounds, opts)
+    fast = geo.rasterize(st, tr, opts)
+    slow = geo.rasterize(st, tr, opts, force_numpy=True)
+    assert np.allclose(fast.height, slow.height, atol=2e-3)
+    assert np.allclose(fast.alpha, slow.alpha, atol=2e-3)
+    assert np.allclose(fast.color, slow.color, atol=5e-3)
+    assert float((fast.stitch_id != slow.stitch_id).mean()) < 0.002
+
+
+def test_debug_buffers(pattern_files: Files, tmp_path: Path) -> None:
+    out = tmp_path / "dbg"
+    render_file(pattern_files[("satin", ".pes")], debug_buffers=str(out), **FAST)
+    names = {p.name for p in out.iterdir()}
+    assert names == {
+        "height.png", "normals.png", "tangent.png", "ao.png",
+        "shadow.png", "diffuse.png", "specular.png",
+    }  # fmt: skip
+
+
+def test_light_angle_changes_satin_brightness(pattern_files: Files) -> None:
+    """Kajiya-Kay: el brillo del satén depende de su ángulo respecto a la luz."""
+    path = pattern_files[("satin", ".pes")]
+    means = []
+    for angle in (0.0, 90.0):
+        img = np.asarray(render_file(path, light_angle=angle, light_elevation=35.0, **FAST))
+        means.append(float(img[..., :3][img[..., 3] > 200].mean()))
+    assert abs(means[0] - means[1]) > 2.0
+
+
+# ------------------------------------------------------------------ errores y CLI
+def test_unsupported_format(tmp_path: Path) -> None:
+    bad = tmp_path / "design.xyz"
+    bad.write_bytes(b"123")
+    with pytest.raises(EmbroideryError, match="Formato no soportado"):
+        render_file(bad)
+
+
+def test_empty_file(tmp_path: Path) -> None:
+    empty = tmp_path / "empty.pes"
+    empty.write_bytes(b"")
+    with pytest.raises(EmbroideryError, match="vacío"):
+        render_file(empty)
+
+
+def test_pattern_without_visible_stitches() -> None:
+    import pyembroidery
+
+    p = pyembroidery.EmbPattern()
+    p.add_stitch_absolute(pyembroidery.JUMP, 100, 100)
+    p.add_stitch_absolute(pyembroidery.STITCH, 200, 200)
+    p.add_stitch_absolute(pyembroidery.JUMP, 300, 300)
+    p.end()
+    with pytest.raises(EmbroideryError, match="puntadas visibles"):
+        render_pattern(p)
+
+
+def test_invalid_options() -> None:
+    with pytest.raises(EmbroideryError):
+        make_options(supersample=9)
+    with pytest.raises(EmbroideryError):
+        make_options(bg="azul")
+    with pytest.raises(EmbroideryError):
+        make_options(no_existe=1)
+
+
+def test_cli_and_preset(pattern_files: Files, tmp_path: Path) -> None:
+    preset = tmp_path / "p.toml"
+    preset.write_text("[render]\nthread_width = 0.33\nshininess = 0.2\n", encoding="utf-8")
+    assert load_preset(preset)["thread_width"] == pytest.approx(0.33)
+    opts = make_options(preset, shininess=0.9)
+    assert opts.thread_width == pytest.approx(0.33) and opts.shininess == pytest.approx(0.9)
+
+    out = tmp_path / "out.png"
+    code = cli_main(
+        [str(pattern_files[("tatami", ".jef")]), str(out), "--width", "240",
+         "--supersample", "1", "--config", str(preset), "--bg", "fabric"]
+    )  # fmt: skip
+    assert code == 0 and out.stat().st_size > 1000
+    assert cli_main([str(tmp_path / "nada.pes"), str(out)]) == 2
+
+
+def test_srgb_roundtrip() -> None:
+    x = np.linspace(0.0, 1.0, 64, dtype=np.float32)
+    assert np.allclose(linear_to_srgb(srgb_to_linear(x)), x, atol=1e-5)
+    assert srgb_to_linear(np.float32(0.5)) == pytest.approx(0.2140, abs=1e-3)

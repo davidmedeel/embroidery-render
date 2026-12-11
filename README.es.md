@@ -1,0 +1,73 @@
+# embroidery-render
+
+**Renderizador fotorrealista de archivos de bordado para Python.** Convierte archivos de bordado a
+máquina (`.pes`, `.dst`, `.jef`, `.exp`) en vistas previas PNG realistas, con sombreado 3D del
+hilo y solo con CPU. Sin GPU, sin OpenGL y sin drivers: funciona en cualquier servidor.
+
+![Vista previa de un bordado renderizado desde un archivo PES](docs/demo.png)
+
+[Read in English](README.md)
+
+## Instalación
+
+```bash
+git clone https://github.com/davidmedeel/embroidery-render.git
+cd embroidery-render
+pip install -e ".[fast]"     # numpy, Pillow, scipy, pyembroidery + numba (recomendado)
+```
+
+`pip install -e .` instala la versión NumPy pura y `pip install -e ".[dev]"` añade las
+herramientas de test y calibración. Requiere Python 3.10 o superior.
+
+## Uso
+
+```bash
+embroidery-render diseno.pes vista.png --width 1200
+embroidery-render diseno.dst vista.png --bg fabric --colors "#203a8f,#f2b600"
+```
+
+```python
+from embroidery_renderer import RenderOptions, render_file, render_pattern
+
+imagen = render_file("diseno.pes", "vista.png", width=1600, bg="fabric")  # PIL.Image RGBA
+```
+
+Los flags (`--width`, `--px-per-mm`, `--padding`, `--supersample`, `--thread-width`,
+`--twist-freq`, `--twist-depth`, `--shininess`, `--gloss`, `--ao-strength`, `--shadow-strength`,
+`--shadow-softness`, `--light-angle`, `--light-elevation`, `--bg`, `--fabric-color`, `--colors`,
+`--seed`, `--config`, `--debug-buffers`, `--timings`) están descritos en el
+[README en inglés](README.md#command-line) y en `embroidery-render --help`.
+
+**Colores.** PES y JEF guardan el color de cada hilo. DST y EXP no: se usa una paleta de alto
+contraste, se avisa por stderr y `--colors` la sustituye.
+
+## Cómo funciona
+
+1. **Parser:** solo hay hilo entre dos puntadas consecutivas; saltos, cortes y cambios de color no dibujan.
+2. **G-buffer:** cada puntada se rasteriza en orden de cosido (color, altura, tangente, `u`, `v`,
+   cobertura e id) y se apoya sobre la altura media, aplastada, de lo que tiene debajo.
+3. **Normales:** cilindro analítico, arqueo de la puntada, gradiente Sobel del relieve y torsión.
+4. **Iluminación** en espacio lineal: Lambert envuelto y especular Kajiya-Kay de dos lóbulos.
+5. **Oclusión y sombras:** AO multiescala y autosombra del relieve.
+6. **Post:** fondo, sombra proyectada, reducción Lanczos y sRGB.
+
+## Herramientas
+
+```bash
+python tools/compare.py referencia.png render.png --design diseno.pes -o comparison.png
+python tools/calibrate.py referencia.png diseno.pes -o presets/calibrated.toml
+python tools/benchmark.py
+pytest
+```
+
+La calibración de los valores por defecto está en [CALIBRATION.md](CALIBRATION.md).
+
+## Limitaciones
+
+- No se simula la tela (ni tela visible entre puntadas ni fruncido).
+- El hilo es un cilindro con torsión, no un haz de fibras.
+- Vista ortográfica y una sola luz direccional.
+
+## Licencia
+
+[MIT](LICENSE).
