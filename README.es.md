@@ -9,6 +9,8 @@ hilo y solo con CPU. Sin GPU, sin OpenGL y sin drivers: funciona en cualquier se
 
 ![Vista previa de un bordado renderizado desde un archivo PES](docs/demo.png)
 
+**[Pruébalo online](https://davidmedeel.github.io/embroidery-render/)**: sube un PES, DST, JEF o EXP y descarga el PNG. Se ejecuta en tu navegador, el archivo no se sube a ningún servidor.
+
 [Read in English](README.md)
 
 ## Instalación
@@ -74,6 +76,18 @@ La calibración de los valores por defecto está en [CALIBRATION.md](CALIBRATION
 ## Licencia
 
 [MIT](LICENSE).
+
+## API HTTP
+
+`server/app.py` es un servicio FastAPI con límites de tamaño, puntadas, ancho y renders simultáneos.
+
+```bash
+pip install -e ".[fast,api]"
+uvicorn server.app:app --port 8000
+curl -F file=@diseno.pes -F width=900 http://localhost:8000/render -o vista.png
+```
+
+El `Dockerfile` levanta el mismo servicio y lee el puerto de `$PORT`: se despliega tal cual en Hugging Face Spaces, Render, Fly.io o Cloud Run.
 
 ## Cambios
 

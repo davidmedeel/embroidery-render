@@ -6,3 +6,9 @@ __pycache__/
 .ruff_cache/
 out/
 pruebas/
+
+# Generado por tools/build_web.py
+web/wheels/
+web/demo.pes
+build/
+.claude/

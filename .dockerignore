@@ -1,0 +1,13 @@
+.git
+.venv
+.github
+.claude
+out
+pruebas
+web
+docs
+tests
+tools
+examples
+**/__pycache__
+*.png

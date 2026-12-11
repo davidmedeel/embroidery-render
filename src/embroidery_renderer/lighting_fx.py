@@ -73,8 +73,8 @@ def _gaussian_fast(arr: FloatArray, sigma: float) -> FloatArray:
     # Centros de bloque: el píxel y de la imagen cae en (y + 0.5) / f − 0.5 de `small`.
     ys = (np.arange(h, dtype=np.float32) + 0.5) / f - 0.5
     xs = (np.arange(w, dtype=np.float32) + 0.5) / f - 0.5
-    y0 = np.clip(np.floor(ys).astype(np.int64), 0, small.shape[0] - 1)
-    x0 = np.clip(np.floor(xs).astype(np.int64), 0, small.shape[1] - 1)
+    y0 = np.clip(np.floor(ys).astype(np.intp), 0, small.shape[0] - 1)
+    x0 = np.clip(np.floor(xs).astype(np.intp), 0, small.shape[1] - 1)
     y1 = np.minimum(y0 + 1, small.shape[0] - 1)
     x1 = np.minimum(x0 + 1, small.shape[1] - 1)
     fy = np.clip(ys - y0, 0.0, 1.0)[:, None].astype(np.float32)

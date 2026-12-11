@@ -8,6 +8,7 @@ número de hilos: cada franja escribe solo en sus propias filas.
 from __future__ import annotations
 
 import os
+import sys
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
@@ -24,7 +25,12 @@ _pool: ThreadPoolExecutor | None = None
 
 
 def worker_count() -> int:
-    """Hilos a usar (`EMBROIDERY_RENDER_THREADS` lo fija a mano)."""
+    """Hilos a usar (`EMBROIDERY_RENDER_THREADS` lo fija a mano).
+
+    En el navegador (Pyodide, `sys.platform == "emscripten"`) no hay hilos: siempre 1.
+    """
+    if sys.platform == "emscripten":
+        return 1
     env = os.environ.get("EMBROIDERY_RENDER_THREADS", "")
     if env.isdigit() and int(env) > 0:
         return int(env)

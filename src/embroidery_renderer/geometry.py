@@ -396,11 +396,11 @@ def pack_threads(gb: GBuffer, lengths_mm: NDArray[np.float32], packing: float) -
     if not valid.any():
         return
     n = int(lengths_mm.shape[0])
-    ids = sid[valid].astype(np.int64)
+    ids = sid[valid].astype(np.intp)
     v = gb.v[valid].astype(np.float64)
     # Coordenada de nodo en [0, PACK_NODES − 1] a lo largo de la puntada.
     pos = np.clip(gb.u_mm[valid] / np.maximum(lengths_mm[ids], 1e-3), 0.0, 1.0) * (PACK_NODES - 1)
-    i0 = np.minimum(pos.astype(np.int64), PACK_NODES - 2)
+    i0 = np.minimum(pos.astype(np.intp), PACK_NODES - 2)
     frac = (pos - i0).astype(np.float64)
 
     # Momentos de v por (puntada, nodo), repartidos linealmente entre los dos nodos vecinos.

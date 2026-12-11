@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Online demo on GitHub Pages (https://davidmedeel.github.io/embroidery-render/): renders in the browser with Pyodide; files are never uploaded.
+- HTTP API (`server/app.py`, FastAPI) with size, stitch, width and concurrency limits, a `Dockerfile`
+  and the `api` extra.
+
+### Fixed
+
+- 32-bit platforms (WebAssembly): index arrays passed to `numpy.bincount` use the native integer size.
+- In the browser the renderer runs single-threaded (no threads in WebAssembly).
+
 ## [1.1.0] - 2026-12-11
 
 Shading tuned against ten reference renders from a commercial digitizing package, covering

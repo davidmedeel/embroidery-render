@@ -169,12 +169,12 @@ def _sample_cells(
     """Muestrea los segmentos cada `OCC_STEP_MM`: (segmento, fila, columna, distancia al inicio)."""
     d = p1 - p0
     length = np.hypot(d[:, 0], d[:, 1])
-    counts = np.maximum((length / OCC_STEP_MM).astype(np.int64) + 1, 2)
+    counts = np.maximum((length / OCC_STEP_MM).astype(np.intp) + 1, 2)
     seg = np.repeat(np.arange(p0.shape[0]), counts)
     start = np.repeat(np.cumsum(counts) - counts, counts)
     t = (np.arange(seg.size) - start) / np.maximum(counts[seg] - 1, 1)
     pts = p0[seg] + d[seg] * t[:, None]
-    cell = np.floor((pts - origin) / OCC_CELL_MM).astype(np.int64) + 1
+    cell = np.floor((pts - origin) / OCC_CELL_MM).astype(np.intp) + 1
     return seg, cell[:, 1], cell[:, 0], t * length[seg]
 
 
@@ -212,11 +212,13 @@ def _bare_fraction(
     s_key = s_row * shape[1] + s_col
     n_keys = shape[0] * shape[1]
     # Celdas propias de cada candidato dentro de la vecindad 3×3 de cada celda.
-    own = np.unique(s_seg * n_keys + s_key)
-    offsets = np.array([dy * shape[1] + dx for dy in (-1, 0, 1) for dx in (-1, 0, 1)])
+    # Códigos (candidato, celda) en 64 bits: en 32 bits (navegador) podrían desbordar.
+    code_seg = s_seg.astype(np.int64) * n_keys
+    own = np.unique(code_seg + s_key)
+    offsets = np.array([dy * shape[1] + dx for dy in (-1, 0, 1) for dx in (-1, 0, 1)], np.int64)
     spread = (own[:, None] + offsets).ravel()
     codes, mine = np.unique(spread, return_counts=True)
-    sample_code = s_seg * n_keys + s_key
+    sample_code = code_seg + s_key
     mine_here = mine[np.searchsorted(codes, sample_code)]
     alone = near.ravel()[s_key] - mine_here == 0
     interior = (s_along > OCC_CELL_MM) & (s_along < length[s_seg] - OCC_CELL_MM)
@@ -279,7 +281,7 @@ def _travel_mask(
     # Del traslado solo se ve lo que cruza tela vacía; el resto queda bajo el relleno
     # del objeto siguiente y se conserva.
     if candidates:
-        cand = np.asarray(candidates, np.int64)
+        cand = np.asarray(candidates, np.intp)
         hide[cand] = _bare_fraction(p0, p1, cand) >= TRAVEL_BARE_FRACTION
     return hide
 

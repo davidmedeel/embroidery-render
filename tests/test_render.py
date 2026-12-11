@@ -439,3 +439,15 @@ def test_pec_palette_and_palette_modes(tmp_path: Path) -> None:
     assert resolve_colors(path, named, ("#123456",), "pec") == ("#123456",)
     with pytest.raises(EmbroideryError):
         resolve_colors(path, named, None, "otra")
+
+
+def test_browser_runs_single_threaded(monkeypatch: pytest.MonkeyPatch) -> None:
+    """En Pyodide no hay hilos: el reparto debe ser secuencial."""
+    from embroidery_renderer import parallel
+
+    monkeypatch.setattr(parallel.sys, "platform", "emscripten")
+    monkeypatch.setenv("EMBROIDERY_RENDER_THREADS", "8")
+    assert parallel.worker_count() == 1
+    seen: list[slice] = []
+    parallel.for_each_strip(seen.append, 1000)
+    assert seen == [slice(0, 1000)]
