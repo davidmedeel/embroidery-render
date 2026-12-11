@@ -17,6 +17,8 @@ from .config import DEFAULT_AUTO_TRIM_MM, EmbroideryError, parse_hex_color
 SUPPORTED_EXTENSIONS: tuple[str, ...] = (".pes", ".dst", ".jef", ".exp")
 # Formatos que no guardan el color del hilo: se usa la paleta por defecto.
 COLORLESS_EXTENSIONS: tuple[str, ...] = (".dst", ".exp")
+# Origen de los colores de un PES (ver `resolve_colors`).
+PALETTE_SOURCES: tuple[str, ...] = ("file", "pec")
 
 # pyembroidery entrega las coordenadas en décimas de milímetro.
 UNITS_PER_MM = 10.0
@@ -342,18 +344,71 @@ def extract_stitches(
     )
 
 
+def pec_palette(path: str | Path) -> tuple[str, ...] | None:
+    """Colores de la paleta Brother (bloque PEC) de un archivo PES, o None.
+
+    Un PES guarda dos colores por bloque: el RGB de su lista de hilos y el índice de la
+    paleta fija de 64 colores de Brother en el bloque PEC (offset en los bytes 8–11; en
+    PEC + 48 el número de colores − 1 y a continuación los índices).
+    """
+    if Path(path).suffix.lower() != ".pes":
+        return None
+    try:
+        from pyembroidery.EmbThreadPec import get_thread_set
+
+        data = Path(path).read_bytes()
+        pec = int.from_bytes(data[8:12], "little")
+        count = data[pec + 48] + 1
+        indices = data[pec + 49 : pec + 49 + count]
+        table = get_thread_set()
+        if len(indices) != count or any(i >= len(table) for i in indices):
+            return None
+        return tuple(f"#{table[i].color & 0xFFFFFF:06x}" for i in indices)
+    except (OSError, IndexError, ImportError):
+        return None
+
+
+def resolve_colors(
+    path: str | Path,
+    pattern: Any,
+    colors: tuple[str, ...] | None,
+    palette: str = "file",
+) -> tuple[str, ...] | None:
+    """Paleta a usar para un archivo: `colors` si se da; si no, según `palette`.
+
+    * `file` (por defecto): el RGB de la lista de hilos del archivo (devuelve None).
+    * `pec`: la paleta Brother del bloque PEC (solo PES).
+
+    No hay elección automática: en las referencias de Wilcom, PES con el mismo formato
+    y sin nombres de hilo se pintan unas veces con el RGB del archivo y otras con la
+    paleta Brother, así que la regla no se puede deducir del archivo. El RGB del archivo
+    acierta en la mayoría; `pec` queda para los PES cuyo RGB no cuadra.
+    """
+    del pattern  # reservado: la elección no depende del contenido
+    if palette not in PALETTE_SOURCES:
+        raise EmbroideryError(f"--palette debe ser uno de {', '.join(PALETTE_SOURCES)}.")
+    if colors or palette == "file":
+        return colors
+    return pec_palette(path)
+
+
 def load_stitches(
     path: str | Path,
     *,
     colors: tuple[str, ...] | None = None,
     flip_y: bool = False,
     auto_trim_mm: float = DEFAULT_AUTO_TRIM_MM,
+    palette: str = "file",
 ) -> StitchData:
-    """Lee un archivo y devuelve sus segmentos visibles."""
+    """Lee un archivo y devuelve sus segmentos visibles (colores según `resolve_colors`)."""
     pattern = read_pattern(path)
     has_color = Path(path).suffix.lower() not in COLORLESS_EXTENSIONS
     return extract_stitches(
-        pattern, colors=colors, has_color=has_color, flip_y=flip_y, auto_trim_mm=auto_trim_mm
+        pattern,
+        colors=resolve_colors(path, pattern, colors, palette),
+        has_color=has_color,
+        flip_y=flip_y,
+        auto_trim_mm=auto_trim_mm,
     )
 
 
@@ -363,5 +418,7 @@ __all__ = [
     "StitchData",
     "extract_stitches",
     "load_stitches",
+    "pec_palette",
+    "resolve_colors",
     "read_pattern",
 ]

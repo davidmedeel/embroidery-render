@@ -53,6 +53,8 @@ class GBuffer:
     # (H, W) posición dentro de la franja visible del hilo, 0 = lomo, 1 = borde.
     # La rellena `pack_threads`; si es None se usa |v|.
     strip: NDArray[np.float32] | None = None
+    # Fila de la imagen completa en la que empieza este buffer (las franjas son vistas).
+    row0: int = 0
 
     @property
     def shape(self) -> tuple[int, int]:
@@ -76,6 +78,7 @@ class GBuffer:
             stitch_id=self.stitch_id[sl],
             px_per_mm=self.px_per_mm,
             strip=None if self.strip is None else self.strip[sl],
+            row0=self.row0 + (sl.start or 0),
         )
 
 
@@ -120,9 +123,9 @@ def compute_transform(bounds: tuple[float, float, float, float], opts: RenderOpt
     )
 
 
-def _smoothstep01(t: NDArray[np.float32]) -> NDArray[np.float32]:
-    t = np.clip(t, 0.0, 1.0)
-    return t * t * (3.0 - 2.0 * t)
+def _smoothstep01(t: NDArray[Any]) -> NDArray[np.float32]:
+    c = np.clip(t, 0.0, 1.0).astype(np.float32, copy=False)
+    return c * c * (np.float32(3.0) - np.float32(2.0) * c)
 
 
 def _raster_numpy(
@@ -489,7 +492,7 @@ def rasterize(
     u_pm = np.zeros((hh, ww), np.float32)
     v_pm = np.zeros((hh, ww), np.float32)
     alpha = np.zeros((hh, ww), np.float32)
-    sid = np.full((hh, ww), -1, np.int32)
+    sid: NDArray[np.int32] = np.full((hh, ww), -1, np.int32)
 
     width_px = opts.thread_width * transform.scale
     kernel, _ = raster_backend(force_numpy)
@@ -508,7 +511,7 @@ def rasterize(
         # Los ids del kernel son posiciones en el orden de pintado: se devuelven
         # a índices de `stitches`.
         lut = np.concatenate([order.astype(np.int32), np.array([-1], np.int32)])
-        sid = lut[sid]
+        sid = lut[sid].astype(np.int32, copy=False)
 
     # De premultiplicado a valores directos.
     inv_a = np.zeros_like(alpha)

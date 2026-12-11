@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "embroidery-render"
-version = "0.1.0"
-description = "Renderizador fotorrealista en CPU de archivos de bordado (PES, DST, JEF, EXP) a PNG"
+version = "1.1.0"
+description = "Photorealistic CPU renderer for machine embroidery files (PES, DST, JEF, EXP) to PNG"
 readme = "README.md"
 license = { text = "MIT" }
 keywords = [
@@ -13,8 +13,13 @@ keywords = [
     "renderer", "preview", "thumbnail", "pyembroidery", "stitch",
 ]
 classifiers = [
+    "Development Status :: 5 - Production/Stable",
     "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
     "Topic :: Multimedia :: Graphics :: Graphics Conversion",
     "Intended Audience :: Developers",
 ]
@@ -34,6 +39,7 @@ fast = ["numba>=0.59"]
 [project.urls]
 Homepage = "https://github.com/davidmedeel/embroidery-render"
 Issues = "https://github.com/davidmedeel/embroidery-render/issues"
+Changelog = "https://github.com/davidmedeel/embroidery-render/blob/main/CHANGELOG.md"
 
 [project.scripts]
 embroidery-render = "embroidery_renderer.cli:main"

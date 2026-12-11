@@ -417,3 +417,25 @@ def test_fill_bead_brightens_middle_of_straight_stitches() -> None:
     middle = inside & (np.abs(rel - 0.5) < 0.1)
     ends = inside & ((rel < 0.1) | (rel > 0.9))
     assert float(cav[middle].mean()) > float(cav[ends].mean()) + 0.2
+
+
+def test_pec_palette_and_palette_modes(tmp_path: Path) -> None:
+    import types
+
+    import pyembroidery
+
+    from embroidery_renderer.parser import pec_palette, resolve_colors
+
+    pattern = tatami_fill(10.0, 6.0)
+    path = tmp_path / "fill.pes"
+    pyembroidery.write(pattern, str(path))
+    pec = pec_palette(path)
+    assert pec is not None and len(pec) >= 1 and all(c.startswith("#") for c in pec)
+    assert pec_palette(tmp_path / "fill.dst") is None
+
+    named = types.SimpleNamespace(threadlist=[types.SimpleNamespace(description="Red")])
+    assert resolve_colors(path, named, None, "file") is None  # RGB del archivo
+    assert resolve_colors(path, named, None, "pec") == pec
+    assert resolve_colors(path, named, ("#123456",), "pec") == ("#123456",)
+    with pytest.raises(EmbroideryError):
+        resolve_colors(path, named, None, "otra")

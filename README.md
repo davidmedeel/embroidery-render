@@ -1,5 +1,10 @@
 # embroidery-render
 
+[![CI](https://github.com/davidmedeel/embroidery-render/actions/workflows/ci.yml/badge.svg)](https://github.com/davidmedeel/embroidery-render/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/davidmedeel/embroidery-render)](https://github.com/davidmedeel/embroidery-render/releases)
+![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12-blue)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
 **Photorealistic embroidery file renderer for Python.** Turn machine embroidery files
 (`.pes`, `.dst`, `.jef`, `.exp`) into realistic PNG previews with 3D thread shading, on CPU only.
 No GPU, no OpenGL, no drivers: it runs on any server.
@@ -42,6 +47,12 @@ pip install -e ".[fast]"     # numpy, Pillow, scipy, pyembroidery + numba (recom
 Use `pip install -e .` for the pure NumPy version, or `pip install -e ".[dev]"` for the test
 and calibration tools. Requires Python 3.10 or newer.
 
+To install a fixed release without cloning:
+
+```bash
+pip install "embroidery-render[fast] @ git+https://github.com/davidmedeel/embroidery-render.git@v1.1.0"
+```
+
 ## Command line
 
 ```bash
@@ -64,6 +75,7 @@ embroidery-render design.dst preview.png --bg fabric --colors "#203a8f,#f2b600"
 | `--light-angle`, `--light-elevation` | Light azimuth and elevation in degrees. |
 | `--bg`, `--fabric-color` | `transparent`, `#RRGGBB` or `fabric`. |
 | `--colors` | Thread palette override: `"#RRGGBB,#RRGGBB,..."`. |
+| `--palette` | PES colours: `file` (RGB of the thread list, default) or `pec` (fixed Brother palette of the PEC block). |
 | `--auto-trim-mm` | Hide travel threads between objects that the file does not trim (after a tie-off, over bare fabric, path at least this long). Default 2.5; 0 disables it. |
 | `--seed` | Seed for all procedural noise. |
 | `--config preset.toml` | Load a preset. Precedence: defaults < preset < flags. |
@@ -112,6 +124,10 @@ arguments of `render_file` and the TOML presets are all derived from it.
 `python tools/benchmark.py` renders a synthetic 25,000-stitch design at `--width 1200
 --supersample 2`. On the development machine it takes 4.7 s with `numba` (also when limited to
 4 threads) and 13 s with the pure NumPy kernel.
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md). Current version: **1.1.0**.
 
 ## Tools
 

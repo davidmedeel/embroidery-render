@@ -1,5 +1,8 @@
 # embroidery-render
 
+[![CI](https://github.com/davidmedeel/embroidery-render/actions/workflows/ci.yml/badge.svg)](https://github.com/davidmedeel/embroidery-render/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/davidmedeel/embroidery-render)](https://github.com/davidmedeel/embroidery-render/releases)
+
 **Renderizador fotorrealista de archivos de bordado para Python.** Convierte archivos de bordado a
 máquina (`.pes`, `.dst`, `.jef`, `.exp`) en vistas previas PNG realistas, con sombreado 3D del
 hilo y solo con CPU. Sin GPU, sin OpenGL y sin drivers: funciona en cualquier servidor.
@@ -33,7 +36,7 @@ imagen = render_file("diseno.pes", "vista.png", width=1600, bg="fabric")  # PIL.
 ```
 
 Los flags (`--width`, `--px-per-mm`, `--padding`, `--supersample`, `--thread-width`,
-`--twist-freq`, `--twist-depth`, `--groove`, `--twist-groove`, `--needle-dip`, `--auto-trim-mm`, `--shininess`, `--gloss`, `--ao-strength`, `--shadow-strength`,
+`--twist-freq`, `--twist-depth`, `--groove`, `--twist-groove`, `--needle-dip`, `--palette`, `--auto-trim-mm`, `--shininess`, `--gloss`, `--ao-strength`, `--shadow-strength`,
 `--shadow-softness`, `--light-angle`, `--light-elevation`, `--bg`, `--fabric-color`, `--colors`,
 `--seed`, `--config`, `--debug-buffers`, `--timings`) están descritos en el
 [README en inglés](README.md#command-line) y en `embroidery-render --help`.
@@ -71,3 +74,7 @@ La calibración de los valores por defecto está en [CALIBRATION.md](CALIBRATION
 ## Licencia
 
 [MIT](LICENSE).
+
+## Cambios
+
+Ver [CHANGELOG.md](CHANGELOG.md) (en inglés). Versión actual: **1.1.0**.

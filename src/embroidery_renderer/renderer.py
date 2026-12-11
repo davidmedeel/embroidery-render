@@ -15,7 +15,13 @@ from .colorspace import linear_to_srgb
 from .config import EmbroideryError, RenderOptions, make_options
 from .geometry import GBuffer, compute_transform, pack_threads, raster_backend, rasterize
 from .parallel import for_each_strip
-from .parser import COLORLESS_EXTENSIONS, StitchData, extract_stitches, read_pattern
+from .parser import (
+    COLORLESS_EXTENSIONS,
+    StitchData,
+    extract_stitches,
+    read_pattern,
+    resolve_colors,
+)
 
 FloatArray = NDArray[np.float32]
 Timings = dict[str, float]
@@ -216,7 +222,7 @@ def render_file_timed(
     has_color = Path(input_path).suffix.lower() not in COLORLESS_EXTENSIONS
     stitches = extract_stitches(
         pattern,
-        colors=opts.colors,
+        colors=resolve_colors(input_path, pattern, opts.colors, opts.palette),
         has_color=has_color,
         flip_y=opts.flip_y,
         auto_trim_mm=opts.auto_trim_mm,

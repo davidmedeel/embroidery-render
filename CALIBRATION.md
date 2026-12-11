@@ -139,6 +139,29 @@ lóbulo blanco; su exponente pasa a `gloss` 8 para que no aclare todo el hilo. E
 pasa de L* 16,1 a 14,1 de media (Wilcom: 13,7) y su ΔE de 1,9 a 1,1. ΔE medio de los colores: 2,06
 → 1,88. Sus brillos siguen unos 4 puntos de L* por debajo de Wilcom: subirlos aclara el hilo entero.
 
+## Versión 1.1.0: diez referencias
+
+Se añadieron seis diseños más con su render de Wilcom (texto, logotipos, personajes; hilos
+negros, blancos, pastel y saturados). Cuatro conclusiones:
+
+- **Sombreado.** Hilo a hilo, la luminosidad media difiere 0,2 puntos de L* y el contraste
+  (σ de L*) queda al 99 % del de la referencia. No hizo falta reajustar la luz.
+- **Torsión coherente.** Wilcom parte cada puntada de relleno en trazos de ~0,6 mm con cortes
+  oscuros, y esos cortes se alinean entre filas vecinas formando diagonales sobre todo el
+  relleno. La fase de la torsión se calcula ahora en coordenadas del bordado (`twist_phase`,
+  con la dirección del hilo normalizada) en vez de desde el inicio de cada puntada, con
+  `twist_freq` 1,5 y `twist_groove` 0,6. A 9–12 px/mm esas estrías de 0,6 mm se ven como las
+  «cuentas» de la referencia del dragón.
+- **Color de hilo.** Los errores grandes de color eran del archivo, no del sombreado. Un PES
+  guarda el RGB de su lista de hilos y, aparte, el índice de la paleta Brother del bloque PEC.
+  En 8 de las 10 referencias Wilcom usa el RGB del archivo (ΔE medio 1,7–3,0 frente a 4–13
+  con la paleta PEC). En el cerdo y el cocodrilo se acerca más a la PEC, pero el coche, con el
+  mismo formato y también sin nombres de hilo, va con el RGB. Como no hay regla que se pueda
+  deducir del archivo, el valor por defecto es el RGB y `--palette pec` queda como opción.
+- **Textura según escala.** La energía de alta frecuencia frente a Wilcom va de 0,6 (diseños
+  pequeños a 11,8 px/mm) a 1,3 (diseños grandes a 8,9 px/mm). Wilcom parece atenuar el detalle
+  fino al reducir la imagen; el render lo mantiene en milímetros.
+
 ## Decisiones para no sobreajustar
 
 - El optimizador tiende a adelgazar el hilo (0,31–0,35 mm): sube el SSIM, pero los bordes de las

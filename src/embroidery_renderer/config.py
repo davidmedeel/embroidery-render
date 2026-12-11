@@ -49,7 +49,7 @@ class RenderOptions:
     thread_height: float = _opt(
         0.5, "Altura del hilo relativa a su ancho (0.5 = sección circular).", cli=False
     )
-    twist_freq: float = _opt(1.1, "Vueltas de torsión por mm.")
+    twist_freq: float = _opt(1.5, "Vueltas de torsión por mm.")
     twist_depth: float = _opt(0.08, "Amplitud de la torsión, en radianes.")
     twist_angle: float = _opt(30.0, "Ángulo de la torsión respecto al eje, en grados.", cli=False)
     packing: float = _opt(
@@ -65,7 +65,7 @@ class RenderOptions:
     fill_bead: float = _opt(
         0.12, "Brillo en el centro de cada puntada de relleno (0 a 0.5).", cli=False
     )
-    twist_groove: float = _opt(0.45, "Oscurecimiento de las estrías de torsión del hilo (0 a 1).")
+    twist_groove: float = _opt(0.6, "Oscurecimiento de las estrías de torsión del hilo (0 a 1).")
 
     # --- Material ---------------------------------------------------------------
     shininess: float = _opt(0.17, "Intensidad del especular.")
@@ -117,6 +117,11 @@ class RenderOptions:
     colors: tuple[str, ...] | None = _opt(
         None, 'Paleta que sustituye a la del archivo: "#RRGGBB,#RRGGBB,...".', kind=str
     )
+    palette: str = _opt(
+        "file",
+        "Colores de un PES: file (RGB de sus hilos) o pec (paleta Brother del bloque PEC).",
+        kind=str,
+    )
     auto_trim_mm: float = _opt(
         DEFAULT_AUTO_TRIM_MM,
         "Oculta hilos de traslado entre objetos de al menos estos mm sobre tela vacía (0 = no).",
@@ -147,6 +152,8 @@ class RenderOptions:
             )
         if not 0.3 <= self.highlight_shoulder <= 1.0:
             raise EmbroideryError("highlight_shoulder debe estar entre 0.3 y 1.")
+        if self.palette not in ("file", "pec"):
+            raise EmbroideryError("--palette debe ser file o pec.")
         if self.auto_trim_mm < 0:
             raise EmbroideryError("--auto-trim-mm no puede ser negativo.")
         if not 0.0 <= self.fill_bead <= 0.5:

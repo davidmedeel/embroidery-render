@@ -122,6 +122,33 @@ def relief_gradient(gb: GBuffer, opts: RenderOptions) -> tuple[FloatArray, Float
     return gx, gy
 
 
+def twist_phase(gb: GBuffer, opts: RenderOptions) -> FloatArray:
+    """Fase de la torsión, en coordenadas del bordado: `2π·f·(p·t + (p·b)·tan α)`.
+
+    `p` es la posición del píxel en mm, `t` la dirección del hilo y `b` su perpendicular.
+    `t` se normaliza a `t_x ≥ 0`, así que dos hilos paralelos tienen la misma fase en
+    la misma recta aunque se cosieran en sentidos opuestos. Las estrías de filas
+    vecinas quedan alineadas y forman diagonales continuas sobre el relleno, como en
+    los simuladores comerciales; con la fase medida desde el inicio de cada puntada
+    quedaban desfasadas y la fila se leía como una raya lisa.
+    """
+    rows, cols = gb.height.shape
+    inv = np.float32(1.0 / gb.px_per_mm)
+    y = ((np.arange(rows, dtype=np.float32) + np.float32(gb.row0)) * inv)[:, None]
+    x = (np.arange(cols, dtype=np.float32) * inv)[None, :]
+    tx = gb.tangent[..., 0]
+    ty = gb.tangent[..., 1]
+    flip = np.where((tx < 0.0) | ((tx == 0.0) & (ty < 0.0)), -1.0, 1.0).astype(np.float32)
+    tx = tx * flip
+    ty = ty * flip
+    along = x * tx + y * ty
+    across = y * tx - x * ty
+    tan_a = np.float32(math.tan(math.radians(opts.twist_angle)))
+    return ((along + across * tan_a) * np.float32(2.0 * math.pi * opts.twist_freq)).astype(
+        np.float32
+    )
+
+
 def normals_from(
     gb: GBuffer,
     lengths_mm: FloatArray,
@@ -136,7 +163,7 @@ def normals_from(
     * Relieve: `N_r ∝ (−∂h/∂x, −∂h/∂y, 1)` con el gradiente de `relief_gradient`.
       Las tres pendientes se suman y se normaliza.
     * Torsión: se rota N alrededor de la tangente T un ángulo
-      `θ = twist_depth · sin(2π · twist_freq · (u + v·(w/2)·tan α))`,
+      `θ = twist_depth · sin(φ)` con la fase `φ` de `twist_phase`,
       es decir `N' = N·cos θ + (T × N)·sin θ` (Rodrigues con T ⟂ N).
     """
     gx, gy = grad
@@ -153,11 +180,7 @@ def normals_from(
     n /= np.sqrt(n[..., 0] ** 2 + n[..., 1] ** 2 + 1.0)[..., None]
 
     if opts.twist_depth != 0.0 and opts.twist_freq != 0.0:
-        half_w = 0.5 * opts.thread_width
-        tan_a = math.tan(math.radians(opts.twist_angle))
-        phase = (gb.u_mm + gb.v * np.float32(half_w * tan_a)) * np.float32(
-            2.0 * math.pi * opts.twist_freq
-        )
+        phase = twist_phase(gb, opts)
         theta = np.float32(opts.twist_depth) * np.sin(phase)
         cos_t = np.cos(theta)
         sin_t = np.sin(theta)
@@ -284,10 +307,7 @@ def thread_cavity(
         )
         out *= (1.0 - k * ramp) / (1.0 - k * np.float32(GROOVE_MEAN))
     if opts.twist_groove > 0.0 and opts.twist_freq != 0.0:
-        tan_a = math.tan(math.radians(opts.twist_angle))
-        phase = (gb.u_mm + gb.v * np.float32(0.5 * opts.thread_width * tan_a)) * np.float32(
-            2.0 * math.pi * opts.twist_freq
-        )
+        phase = twist_phase(gb, opts)
         ridge = (0.5 + 0.5 * np.cos(phase)) ** np.float32(TWIST_GROOVE_POWER)
         k = np.float32(opts.twist_groove) * (1.0 - np.float32(SATIN_TWIST_DAMP) * mean_turn)
         out *= (1.0 - k * ridge) / (1.0 - k * np.float32(TWIST_GROOVE_MEAN))
@@ -298,7 +318,9 @@ def thread_cavity(
         d = np.where(near_start, np.abs(gb.u_mm), np.abs(length - gb.u_mm))
         straight = np.ones(gb.height.shape, np.float32)
         if turn_lut is not None:
-            straight = 1.0 - np.where(near_start, turn_lut[sid, 0], turn_lut[sid, 1])
+            straight = (1.0 - np.where(near_start, turn_lut[sid, 0], turn_lut[sid, 1])).astype(
+                np.float32
+            )
         reach = np.float32(NEEDLE_REACH_MM) * (1.0 + gb.strip_pos() ** 2)
         t = np.clip(d / reach, 0.0, 1.0)
         out *= 1.0 - np.float32(opts.needle_dip) * straight * (1.0 - t * t * (3.0 - 2.0 * t))

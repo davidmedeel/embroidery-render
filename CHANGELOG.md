@@ -1,0 +1,45 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+[semantic versioning](https://semver.org/).
+
+## [1.1.0] - 2026-12-11
+
+Shading tuned against ten reference renders from a commercial digitizing package, covering
+fills, satin columns, text, outlines and light, dark and saturated threads.
+
+### Added
+
+- **Automatic trim of travel threads.** A thread that leaves a tie-off and crosses bare fabric
+  to the next object is hidden, as machines and simulators do (`--auto-trim-mm`, default 2.5;
+  0 disables it).
+- `--palette pec` uses the fixed Brother palette stored in the PEC block of a PES file instead
+  of the RGB of its thread list, for files whose RGB does not match the intended threads.
+- Fine thread texture: dark gap between neighbouring threads (`--groove`), slanted ply lines of
+  the twist (`--twist-groove`), needle holes on fills (`--needle-dip`) and a soft sheen in the
+  middle of each fill stitch.
+- Highlight shoulder: bright threads roll off smoothly instead of clipping to flat white, so
+  white and pastel threads keep their volume.
+- GitHub Actions CI on Linux and Windows.
+
+### Changed
+
+- The twist pattern is computed in design coordinates, so the ply lines of neighbouring rows
+  line up into continuous diagonals across a fill, as in commercial previews.
+- Ambient occlusion and relief work at scales above one thread width: fills no longer show
+  continuous dark stripes between rows.
+- Satin columns: weaker grooves, twist lines and stitch-edge occlusion, a slightly higher arch
+  and a wider specular lobe, for a smoother, silkier column.
+- Light parameters re-fitted per thread colour; black threads have a deeper body and a sharper
+  highlight.
+- Faster: cavity shading runs in parallel strips, self-shadowing in row bands and large blurs at
+  reduced resolution (25,000 stitches at 1200 px in about 4.7 s with numba).
+
+## Before 1.1.0
+
+Development versions without tags (package version 0.1.0): CPU deferred-shading pipeline
+(height map, twisted-thread normals, Kajiya-Kay specular, ambient occlusion, self-shadowing),
+PES/DST/JEF/EXP input through pyembroidery, presets, calibration and comparison tools.
+
+[1.1.0]: https://github.com/davidmedeel/embroidery-render/releases/tag/v1.1.0
