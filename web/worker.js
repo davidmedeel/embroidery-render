@@ -5,27 +5,50 @@ importScripts(`https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/pyodide
 
 let ready = null;
 
+const progress = (step, total, key) => postMessage({ type: "progress", step, total, key });
+
 async function boot() {
-  postMessage({ type: "status", text: "Loading Python…" });
+  progress(1, 4, "python");
   const pyodide = await loadPyodide({
     indexURL: `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`,
   });
-  postMessage({ type: "status", text: "Loading NumPy, SciPy and Pillow…" });
+  progress(2, 4, "libraries");
   await pyodide.loadPackage(["numpy", "scipy", "pillow", "micropip"]);
-  postMessage({ type: "status", text: "Installing embroidery-render…" });
+  progress(3, 4, "renderer");
   const manifest = await (await fetch("wheels/latest.json", { cache: "no-store" })).json();
   const micropip = pyodide.pyimport("micropip");
   await micropip.install("pyembroidery");
   await micropip.install(new URL(`wheels/${manifest.wheel}`, self.location.href).href);
   await pyodide.runPythonAsync(`
 import io, time
+import numpy as np
 from embroidery_renderer import render_file
+from embroidery_renderer.parser import load_stitches
 
-def render_bytes(data, name, options):
-    path = "/tmp/" + name
+def _save(data, name):
     raw = data.to_bytes() if hasattr(data, "to_bytes") else bytes(data)
+    path = "/tmp/" + name
     with open(path, "wb") as fh:
         fh.write(raw)
+    return path
+
+def inspect_bytes(data, name, palette):
+    """Datos para la ficha del archivo y una vista previa plana de las puntadas."""
+    st = load_stitches(_save(data, name), palette=palette)
+    x0, y0, x1, y1 = st.bounds
+    seg = np.concatenate([st.p0, st.p1], axis=1).astype(np.float32).ravel()
+    colors = ["#%02x%02x%02x" % tuple(int(round(c * 255)) for c in rgb) for rgb in st.palette_srgb]
+    return {
+        "stitches": int(st.count),
+        "width_mm": float(x1 - x0), "height_mm": float(y1 - y0),
+        "bounds": [float(x0), float(y0), float(x1), float(y1)],
+        "colors": colors,
+        "segments": seg.tobytes(),
+        "thread": st.thread_index.astype(np.uint16).tobytes(),
+    }
+
+def render_bytes(data, name, options):
+    path = _save(data, name)
     opts = dict(options.to_py() if hasattr(options, "to_py") else options)
     start = time.perf_counter()
     image = render_file(path, **opts)
@@ -33,27 +56,42 @@ def render_bytes(data, name, options):
     image.save(buf, format="PNG", optimize=True)
     return buf.getvalue(), image.width, image.height, time.perf_counter() - start
 `);
+  progress(4, 4, "ready");
   postMessage({ type: "ready", version: manifest.version });
   return pyodide;
 }
 
+function fail(id, err) {
+  const text = String(err && err.message ? err.message : err);
+  // Python errors end with the exception line; show only that to the user.
+  const line = text.trim().split("\n").filter(Boolean).pop();
+  postMessage({ type: "error", id, text: line || text, detail: text });
+}
+
 self.onmessage = async (event) => {
-  const { name, data, options } = event.data;
+  const { id, action, name, data, options } = event.data;
   try {
     if (!ready) ready = boot();
     const pyodide = await ready;
-    if (!data) return; // warm-up only
-    postMessage({ type: "status", text: "Rendering… this can take up to a minute." });
-    const render = pyodide.globals.get("render_bytes");
-    const result = render(data, name, pyodide.toPy(options));
-    const [png, width, height, seconds] = result.toJs();
-    result.destroy();
-    const bytes = png.slice(); // copy out of WebAssembly memory
-    postMessage({ type: "done", png: bytes, width, height, seconds }, [bytes.buffer]);
+    if (action === "inspect") {
+      const fn = pyodide.globals.get("inspect_bytes");
+      const res = fn(data, name, options.palette);
+      const info = res.toJs({ dict_converter: Object.fromEntries });
+      res.destroy();
+      const segments = new Float32Array(info.segments.slice().buffer);
+      const thread = new Uint16Array(info.thread.slice().buffer);
+      delete info.segments;
+      delete info.thread;
+      postMessage({ type: "inspected", id, info, segments, thread }, [segments.buffer, thread.buffer]);
+    } else if (action === "render") {
+      const fn = pyodide.globals.get("render_bytes");
+      const res = fn(data, name, pyodide.toPy(options));
+      const [png, width, height, seconds] = res.toJs();
+      res.destroy();
+      const bytes = png.slice(); // copy out of WebAssembly memory
+      postMessage({ type: "rendered", id, png: bytes, width, height, seconds }, [bytes.buffer]);
+    }
   } catch (err) {
-    const text = String(err && err.message ? err.message : err);
-    // Python errors end with the exception line; show only that to the user.
-    const line = text.trim().split("\n").filter(Boolean).pop();
-    postMessage({ type: "error", text: line || text, detail: text });
+    fail(id, err);
   }
 };

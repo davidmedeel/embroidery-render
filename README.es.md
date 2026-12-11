@@ -7,7 +7,10 @@
 máquina (`.pes`, `.dst`, `.jef`, `.exp`) en vistas previas PNG realistas, con sombreado 3D del
 hilo y solo con CPU. Sin GPU, sin OpenGL y sin drivers: funciona en cualquier servidor.
 
-![Vista previa de un bordado renderizado desde un archivo PES](docs/demo.png)
+![El mismo archivo PES renderizado por Wilcom e4 (izquierda) y por embroidery-render (derecha), con un detalle ampliado de cada uno debajo](docs/comparison-wilcom.jpg)
+
+*Mismo archivo PES: a la izquierda, la vista guardada desde **Wilcom e4**; a la derecha,
+**embroidery-render**. Abajo, la misma zona de cada uno ampliada al doble.*
 
 **[Pruébalo online](https://davidmedeel.github.io/embroidery-render/)**: sube un PES, DST, JEF o EXP y descarga el PNG. Se ejecuta en tu navegador, el archivo no se sube a ningún servidor.
 

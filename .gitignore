@@ -12,3 +12,7 @@ web/wheels/
 web/demo.pes
 build/
 .claude/
+web/index.html
+web/es/
+web/sitemap.xml
+web/robots.txt

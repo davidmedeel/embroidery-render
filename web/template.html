@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="{{lang}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>{{meta_title}}</title>
+  <meta name="description" content="{{meta_description}}">
+  <meta name="keywords" content="{{meta_keywords}}">
+  <meta name="author" content="David Medel">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <meta name="theme-color" content="#1d1b19">
+  <meta name="app-base" content="{{base}}">
+  <link rel="canonical" href="{{url}}">
+  <link rel="alternate" hreflang="en" href="{{url_en}}">
+  <link rel="alternate" hreflang="es" href="{{url_es}}">
+  <link rel="alternate" hreflang="x-default" href="{{url_en}}">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="embroidery-render">
+  <meta property="og:locale" content="{{og_locale}}">
+  <meta property="og:title" content="{{meta_title}}">
+  <meta property="og:description" content="{{meta_description}}">
+  <meta property="og:url" content="{{url}}">
+  <meta property="og:image" content="{{site}}og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="{{og_alt}}">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="{{meta_title}}">
+  <meta name="twitter:description" content="{{meta_description}}">
+  <meta name="twitter:image" content="{{site}}og.png">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231d1b19'/%3E%3Cpath d='M8 23 L24 9 M8 16 L17 8 M15 24 L24 16' stroke='%23e8834f' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link rel="stylesheet" href="{{base}}style.css">
+  <script type="application/ld+json">{{jsonld}}</script>
+</head>
+<body>
+  <a class="skip" href="#tool">{{skip}}</a>
+  <header class="top">
+    <div class="wrap top-row">
+      <a class="brand" href="{{url}}" aria-label="embroidery-render">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8"/><path d="M8 23 L24 9 M8 16 L17 8 M15 24 L24 16"/></svg>
+        <span>embroidery-render</span>
+      </a>
+      <nav aria-label="{{nav_label}}">
+        <a href="#how">{{nav_how}}</a>
+        <a href="#faq">{{nav_faq}}</a>
+        <a href="https://github.com/davidmedeel/embroidery-render">GitHub</a>
+        <a class="lang" href="{{other_url}}" hreflang="{{other_lang}}" lang="{{other_lang}}">{{other_label}}</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero wrap">
+      <p class="eyebrow">{{eyebrow}}</p>
+      <h1>{{h1}}</h1>
+      <p class="lead">{{lead}}</p>
+      <ul class="chips" aria-label="{{chips_label}}">
+        <li>{{chip_free}}</li><li>{{chip_private}}</li><li>{{chip_signup}}</li><li>PES · DST · JEF · EXP</li>
+      </ul>
+    </section>
+
+    <section id="tool" class="wrap">
+      <div class="card tool" id="app" data-state="loading">
+        <div class="loader" id="loader" role="status" aria-live="polite">
+          <div class="loader-row"><span class="spinner" aria-hidden="true"></span><span id="loader-text">{{loading}}</span></div>
+          <div class="track"><div class="bar" id="bar"></div></div>
+          <p class="loader-hint">{{loading_hint}}</p>
+        </div>
+
+        <div class="step-label"><span>1</span>{{step1}}</div>
+        <label class="drop" id="drop">
+          <input type="file" id="file" accept=".pes,.dst,.jef,.exp" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0-4 4m4-4 4 4M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+          <span class="drop-title">{{drop_title}}</span>
+          <span class="drop-hint">{{drop_hint}}</span>
+        </label>
+        <button type="button" class="link" id="sample" disabled>{{sample}}</button>
+
+        <div class="file-card" id="file-card" hidden>
+          <div class="stitch-box"><canvas id="stitch-canvas" aria-label="{{preview_alt}}" role="img"></canvas></div>
+          <div class="file-info">
+            <p class="file-name" id="file-name"></p>
+            <p class="file-meta" id="file-meta"></p>
+            <div class="swatches" id="swatches" aria-label="{{colors_label}}"></div>
+            <button type="button" class="link small" id="clear">{{clear}}</button>
+          </div>
+        </div>
+
+        <div class="step-label next"><span>2</span>{{step2}}</div>
+        <form class="options" id="options" onsubmit="return false">
+          <label>{{opt_width}}
+            <select name="width" disabled>
+              <option value="600">600 px</option>
+              <option value="900" selected>900 px</option>
+              <option value="1200">1200 px</option>
+              <option value="1600">1600 px</option>
+            </select>
+          </label>
+          <label>{{opt_bg}}
+            <select name="bg" disabled>
+              <option value="transparent" selected>{{bg_transparent}}</option>
+              <option value="#ffffff">{{bg_white}}</option>
+              <option value="fabric">{{bg_fabric}}</option>
+            </select>
+          </label>
+          <label>{{opt_quality}}
+            <select name="supersample" disabled>
+              <option value="1">{{q_fast}}</option>
+              <option value="2" selected>{{q_high}}</option>
+            </select>
+          </label>
+          <label>{{opt_palette}}
+            <select name="palette" disabled>
+              <option value="file" selected>{{pal_file}}</option>
+              <option value="pec">{{pal_pec}}</option>
+            </select>
+          </label>
+        </form>
+
+        <div class="actions">
+          <button type="button" class="button primary" id="render" disabled>{{render}}</button>
+          <p class="status" id="status" aria-live="polite"></p>
+        </div>
+
+        <div class="result" id="result" hidden>
+          <div class="canvas"><img id="preview" alt="{{result_alt}}"></div>
+          <div class="result-bar">
+            <span id="meta"></span>
+            <a class="button" id="download" download>{{download}}</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="how" class="wrap section">
+      <h2>{{how_title}}</h2>
+      <ol class="steps">
+        <li><h3>{{how1_t}}</h3><p>{{how1}}</p></li>
+        <li><h3>{{how2_t}}</h3><p>{{how2}}</p></li>
+        <li><h3>{{how3_t}}</h3><p>{{how3}}</p></li>
+      </ol>
+    </section>
+
+    <section class="wrap section">
+      <h2>{{formats_title}}</h2>
+      <div class="grid4">
+        <article><h3>PES</h3><p>{{fmt_pes}}</p></article>
+        <article><h3>DST</h3><p>{{fmt_dst}}</p></article>
+        <article><h3>JEF</h3><p>{{fmt_jef}}</p></article>
+        <article><h3>EXP</h3><p>{{fmt_exp}}</p></article>
+      </div>
+    </section>
+
+    <section class="wrap section">
+      <h2>{{why_title}}</h2>
+      <div class="grid3">
+        <article><h3>{{why1_t}}</h3><p>{{why1}}</p></article>
+        <article><h3>{{why2_t}}</h3><p>{{why2}}</p></article>
+        <article><h3>{{why3_t}}</h3><p>{{why3}}</p></article>
+      </div>
+    </section>
+
+    <section id="faq" class="wrap section">
+      <h2>{{faq_title}}</h2>
+      {{faq_html}}
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="wrap foot-row">
+      <p>{{designed_by}} <a href="https://davidmedel.es" rel="author">David Medel</a></p>
+      <p><a href="https://github.com/davidmedeel/embroidery-render">{{source}}</a> · MIT · <span id="version"></span></p>
+    </div>
+  </footer>
+
+  <script src="{{base}}app.js" defer></script>
+</body>
+</html>
