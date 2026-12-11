@@ -12,7 +12,7 @@ fondo transparente. Las referencias y sus diseños no se distribuyen con el repo
 2. **Perfiles de brillo.** Con el G-buffer se midió el brillo medio de la referencia en función de
    la posición a lo largo de la puntada (`u/L`), a lo ancho del hilo (`v`) y de la dirección de la
    puntada. De ahí salieron tres decisiones del modelo:
-   - la luz llega desde arriba a la derecha (azimut ≈ 60°), no desde arriba a la izquierda;
+   - la luz llega desde arriba a la derecha (azimut ≈ 61°), no desde arriba a la izquierda;
    - cada puntada está arqueada y el brillo sigue al arco, lo que añadió los parámetros `loft` y
      `loft_shape` y la oclusión ligada al arco;
    - el brillo es sobre todo un lóbulo ancho teñido con el color del hilo, más un lóbulo blanco débil.
@@ -23,30 +23,55 @@ fondo transparente. Las referencias y sus diseños no se distribuyen con el repo
 
 ## Resultado
 
-| Referencia | SSIM de luminancia | ΔE2000 (σ = 4 px) | Energía HF render/ref | IoU de máscaras |
-| --- | --- | --- | --- | --- |
-| Diseño B (validación, no usado para ajustar) | 0,807 | 3,99 | 0,92 | 0,989 |
+Imagen completa, a la escala de cada referencia (`tools/compare.py`). El diseño A es el de la
+primera calibración; el B se añadió después y la calibración final usa los dos a la vez
+(`calibrate.py --extra`).
 
-En las ventanas densas del diseño de calibración el SSIM por ventana pasó de 0,24 a 0,39. El SSIM
-a escala de hilo es bajo por naturaleza: basta que una fila de puntadas quede desplazada medio
-hilo respecto a la referencia para que la estructura local deje de coincidir, aunque el aspecto
-sea el mismo.
+| Referencia | Versión | SSIM de luminancia | ΔE2000 (σ = 4 px) | Histograma L* (EMD) | Energía HF render/ref |
+| --- | --- | --- | --- | --- | --- |
+| A (tatami) | solo A | 0,726 | 3,08 | 2,71 | 0,86 |
+| A (tatami) | conjunta | 0,733 | 2,32 | 2,00 | 0,62 |
+| B (satén) | solo A | 0,811 | 4,14 | 1,70 | 1,04 |
+| B (satén) | conjunta | 0,835 | 3,59 | 2,05 | 0,87 |
+
+En las ventanas densas que usa el optimizador, el SSIM medio pasó de 0,418 a 0,479. El SSIM a
+escala de hilo es bajo por naturaleza: basta que una fila de puntadas quede desplazada medio hilo
+respecto a la referencia para que la estructura local deje de coincidir, aunque el aspecto sea el
+mismo.
+
+## Satén (plumetis)
+
+La primera versión marcaba «dientes de peine» en las columnas de satén. Dos cambios de modelo:
+
+- **Empaquetado (`packing`).** En un satén denso cada puntada queda tapada en más de la mitad por
+  la siguiente y solo asomaba el canto de su cilindro, con normales extremas. Ahora `v` se
+  recentra sobre la franja visible de cada hilo, como hilos apretados lado a lado.
+- **Giro del hilo (`turn_shadow`).** Cada extremo de puntada sabe si el hilo sigue recto (tatami,
+  pespunte) o invierte el sentido (satén), y puede oscurecerse en el segundo caso. La calibración
+  conjunta lo dejó casi a cero (0,04): con el empaquetado y un lóbulo especular ancho ya no hacía
+  falta. Se conserva como parámetro.
+
+El error del perfil de brillo a lo largo de las puntadas de satén bajó de 0,065 a 0,042.
 
 ## Decisiones para no sobreajustar
 
-- Una segunda pasada del optimizador subió el SSIM de las ventanas a 0,42 llevando el ancho de
-  hilo a 0,31 mm, pero empeoró en el diseño de validación (energía HF 1,33 frente a 0,92 y ΔE 4,6
-  frente a 4,0). Se descartó y se mantuvo el juego anterior, con hilo de 0,42 mm.
-- `thread_noise` se fija a mano (0,06): el ruido no correlacionado siempre empeora SSIM y ΔE por
-  píxel, así que el optimizador lo anularía.
+- El optimizador tiende a adelgazar el hilo (0,31–0,35 mm): sube el SSIM, pero los bordes de las
+  columnas quedan dentados y los pespuntes demasiado finos. Se fijó a mano en 0,40 mm.
+- Los valores que el optimizador dejó muy lisos se corrigieron a mano mirando la energía de alta
+  frecuencia: `spec_across` 2,5, `twist_depth` 0,08 y `thread_noise` 0,25. Este último queda fuera
+  del optimizador porque el ruido no correlacionado siempre empeora SSIM y ΔE por píxel.
 - No hay máscaras ni reglas específicas de ningún diseño.
 
 ## Diferencias conocidas con las referencias
 
-- **Colores del archivo.** En el diseño de calibración, un hilo que el PES declara `#5c2625`
-  aparece negro en la referencia. Para comparar se pasó `--colors`; el modelo no lo corrige.
-- **Bordes.** Las referencias tienen alpha binario y bordes sin antialiasing; el render suaviza.
-- **Plumetis (satén).** En la referencia las columnas de satén se ven más lisas y continuas que
-  en el render, que marca más cada puntada. Es el punto en el que se sigue trabajando.
-- **Arqueo.** `loft` = 0,55 mm es mayor de lo que haría un hilo real; reproduce el volumen
+- **Detalle fino en tatami.** La energía de alta frecuencia en el diseño A es 0,62 de la de la
+  referencia: el render es más liso. Parte se debe a que la referencia tiene alpha binario y
+  bordes sin antialiasing, y parte a que el contraste entre el centro y los extremos de cada
+  puntada es menor en el render.
+- **Anisotropía suave.** El lóbulo especular calibrado es ancho (`gloss` ≈ 4), así que el brillo
+  de una columna cambia poco con su ángulo respecto a la luz. Es lo que muestran las referencias;
+  con `--gloss` más alto el efecto Kajiya-Kay se acentúa.
+- **Colores del archivo.** En el diseño A, un hilo que el PES declara `#5c2625` aparece negro en
+  la referencia. Para comparar se pasó `--colors`; el modelo no lo corrige.
+- **Arqueo.** `loft` ≈ 0,59 mm es mayor de lo que haría un hilo real; reproduce el volumen
   exagerado de las referencias.

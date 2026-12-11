@@ -23,6 +23,8 @@ END_AO = 0.9
 EDGE_AO = 0.55
 # Oclusión de las partes bajas del arco de la puntada, por unidad de arqueo relativo.
 ARCH_AO = 0.5
+# Alcance del oscurecimiento por giro, como fracción de la longitud de la puntada.
+TURN_REACH = 0.4
 # Autosombra: número de pasos y alcance del rayo (× ancho de hilo).
 SHADOW_STEPS = 12
 SHADOW_REACH_WIDTHS = 3.0
@@ -107,6 +109,30 @@ def ambient_occlusion(
 
     ao = 1.0 - np.float32(opts.ao_strength) * occl
     return np.clip(ao, 0.0, 1.0).astype(np.float32)
+
+
+def turn_darkening(
+    gb: GBuffer, lengths_mm: NDArray[np.float32], turn: NDArray[np.float32], opts: RenderOptions
+) -> FloatArray:
+    """Oscurecimiento de los extremos donde el hilo gira para volver (satén).
+
+    En un punto de aguja donde el hilo invierte el sentido, el lazo tira del
+    extremo hacia abajo y queda hundido entre sus vecinos; donde el hilo sigue
+    recto (tatami, pespunte) apenas se hunde. Factor:
+    `1 − turn_shadow · giro · (1 − smoothstep(d / (TURN_REACH · L)))`, con `d` la
+    distancia al extremo más cercano y `giro ∈ [0, 1]` el de ese extremo.
+    """
+    if opts.turn_shadow <= 0.0:
+        return np.ones(gb.height.shape, np.float32)
+    sid = gb.stitch_id
+    length = np.concatenate([lengths_mm.astype(np.float32), np.zeros(1, np.float32)])[sid]
+    lut = np.concatenate([turn.astype(np.float32), np.zeros((1, 2), np.float32)])
+    near_start = gb.u_mm <= 0.5 * length
+    d_end = np.where(near_start, gb.u_mm, length - gb.u_mm)
+    amount = np.where(near_start, lut[sid, 0], lut[sid, 1])
+    t = np.clip(d_end / np.maximum(np.float32(TURN_REACH) * length, 1e-3), 0.0, 1.0)
+    fall = 1.0 - t * t * (3.0 - 2.0 * t)
+    return (1.0 - np.float32(opts.turn_shadow) * amount * fall).astype(np.float32)
 
 
 def self_shadow(gb: GBuffer, light: FloatArray, opts: RenderOptions) -> FloatArray:

@@ -13,7 +13,7 @@ from PIL import Image
 from . import background, lighting_fx, shading
 from .colorspace import linear_to_srgb
 from .config import EmbroideryError, RenderOptions, make_options
-from .geometry import GBuffer, compute_transform, raster_backend, rasterize
+from .geometry import GBuffer, compute_transform, pack_threads, raster_backend, rasterize
 from .parallel import for_each_strip
 from .parser import COLORLESS_EXTENSIONS, StitchData, extract_stitches, read_pattern
 
@@ -118,8 +118,10 @@ def render_with_gbuffer(
     transform = compute_transform(bounds, options)
     gb = rasterize(stitches, transform, options)
     t = lap("gbuffer", t)
-
     lengths = stitches.lengths
+    pack_threads(gb, lengths, options.packing)
+    t = lap("empaquetado", t)
+
     grad = shading.relief_gradient(gb, options)
     t = lap("relieve", t)
 
@@ -127,6 +129,7 @@ def render_with_gbuffer(
     ao = lighting_fx.ambient_occlusion(gb, lengths, options)
     t = lap("ao", t)
     shadow = lighting_fx.self_shadow(gb, light, options)
+    shadow *= lighting_fx.turn_darkening(gb, lengths, stitches.turn, options)
     cast = lighting_fx.drop_shadow(gb, light, options)
     t = lap("sombras", t)
 
@@ -143,10 +146,13 @@ def render_with_gbuffer(
         n = shading.normals_from(part, lengths, (grad[0][sl], grad[1][sl]), options)
         d = shading.wrapped_diffuse(n, light, options.wrap)
         primary, secondary = shading.kajiya_kay(n, part.tangent, half, options)
-        albedo = part.color * variation[sl][..., None]
-        rgb[sl], s_rgb = shading.compose_lighting(
-            albedo, ao[sl], d, primary, secondary, shadow[sl], options
+        lit, s_rgb = shading.compose_lighting(
+            part.color, ao[sl], d, primary, secondary, shadow[sl], options
         )
+        # La variación de fibra modula toda la luz reflejada (cuerpo y brillo): así
+        # también se aprecia en hilos oscuros, donde casi todo es especular.
+        lit *= variation[sl][..., None]
+        rgb[sl] = lit
         if normals is not None and diffuse is not None and spec is not None:
             normals[sl], diffuse[sl], spec[sl] = n, d, s_rgb
 

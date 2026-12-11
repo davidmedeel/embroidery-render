@@ -41,52 +41,58 @@ class RenderOptions:
     supersample: int = _opt(2, "Factor de resolución interna (1 a 4).", kind=int)
 
     # --- Hilo -------------------------------------------------------------------
-    thread_width: float = _opt(0.42, "Ancho del hilo en mm.")
+    thread_width: float = _opt(0.4, "Ancho del hilo en mm.")
     thread_height: float = _opt(
         0.5, "Altura del hilo relativa a su ancho (0.5 = sección circular).", cli=False
     )
-    twist_freq: float = _opt(1.5, "Vueltas de torsión por mm.")
-    twist_depth: float = _opt(0.06, "Amplitud de la torsión, en radianes.")
+    twist_freq: float = _opt(1.273, "Vueltas de torsión por mm.")
+    twist_depth: float = _opt(0.08, "Amplitud de la torsión, en radianes.")
     twist_angle: float = _opt(30.0, "Ángulo de la torsión respecto al eje, en grados.", cli=False)
+    packing: float = _opt(
+        0.84, "Empaquetado de hilos solapados: 0 = cilindros, 1 = lomo visible.", cli=False
+    )
     thread_noise: float = _opt(
-        0.06, "Variación aleatoria de brillo por puntada y por fibra (0 a 1).", cli=False
+        0.25, "Variación aleatoria de brillo por puntada y por fibra (0 a 1).", cli=False
     )
 
     # --- Material ---------------------------------------------------------------
-    shininess: float = _opt(0.2825, "Intensidad del especular.")
-    gloss: float = _opt(17.85, "Exponente del lóbulo especular primario.")
+    shininess: float = _opt(0.154, "Intensidad del especular.")
+    gloss: float = _opt(3.982, "Exponente del lóbulo especular primario.")
     spec_across: float = _opt(
-        1.415, "Exponente de (N·H) que concentra el brillo en el lomo del hilo.", cli=False
+        2.5, "Exponente de (N·H) que concentra el brillo en el lomo del hilo.", cli=False
     )
     spec_white: float = _opt(0.55, "Peso del lóbulo especular primario (blanco).", cli=False)
-    spec_tinted: float = _opt(1.85, "Peso del lóbulo secundario (teñido).", cli=False)
-    ambient: float = _opt(0.515, "Luz ambiente.", cli=False)
-    diffuse: float = _opt(0.875, "Coeficiente difuso k_d.", cli=False)
-    wrap: float = _opt(0.05, "Envoltura del Lambert (translucidez de la fibra).", cli=False)
+    spec_tinted: float = _opt(2.349, "Peso del lóbulo secundario (teñido).", cli=False)
+    ambient: float = _opt(0.38, "Luz ambiente.", cli=False)
+    diffuse: float = _opt(1.045, "Coeficiente difuso k_d.", cli=False)
+    wrap: float = _opt(0.242, "Envoltura del Lambert (translucidez de la fibra).", cli=False)
 
     # --- Oclusión y sombras -----------------------------------------------------
-    ao_strength: float = _opt(0.5, "Intensidad de la oclusión ambiental.")
-    shadow_strength: float = _opt(0.85, "Intensidad de la autosombra del relieve.")
-    shadow_softness: float = _opt(0.595, "Suavizado de las sombras (1 = un ancho de hilo).")
+    ao_strength: float = _opt(0.548, "Intensidad de la oclusión ambiental.")
+    shadow_strength: float = _opt(0.955, "Intensidad de la autosombra del relieve.")
+    turn_shadow: float = _opt(
+        0.044, "Oscurecimiento del extremo donde el hilo invierte el sentido (satén).", cli=False
+    )
+    shadow_softness: float = _opt(0.907, "Suavizado de las sombras (1 = un ancho de hilo).")
     drop_shadow: float = _opt(
         0.0, "Opacidad de la sombra proyectada sobre el fondo (× shadow-strength).", cli=False
     )
 
     # --- Luz --------------------------------------------------------------------
-    light_angle: float = _opt(60.0, "Azimut de la luz en grados (135 = arriba a la izquierda).")
-    light_elevation: float = _opt(50.0, "Elevación de la luz en grados.")
+    light_angle: float = _opt(61.0, "Azimut de la luz en grados (135 = arriba a la izquierda).")
+    light_elevation: float = _opt(43.44, "Elevación de la luz en grados.")
 
     # --- Relieve ----------------------------------------------------------------
     compress: float = _opt(0.6, "Aplastamiento del hilo inferior al apilar.", cli=False)
     max_height: float = _opt(1.2, "Altura máxima acumulada, en mm.", cli=False)
-    taper_length: float = _opt(0.66, "Longitud del hundimiento en cada extremo, mm.", cli=False)
+    taper_length: float = _opt(0.563, "Longitud del hundimiento en cada extremo, mm.", cli=False)
     loft: float = _opt(
-        0.55, "Arqueo de la puntada: elevación del centro respecto a los extremos, mm.", cli=False
+        0.592, "Arqueo de la puntada: elevación del centro respecto a los extremos, mm.", cli=False
     )
     loft_shape: float = _opt(
-        1.8, "Exponente q del arco sin(π·u/L)^q (1 = arco, 2 = extremos planos).", cli=False
+        1.639, "Exponente q del arco sin(π·u/L)^q (1 = arco, 2 = extremos planos).", cli=False
     )
-    relief_strength: float = _opt(1.0, "Peso del gradiente Sobel del relieve.", cli=False)
+    relief_strength: float = _opt(0.979, "Peso del gradiente Sobel del relieve.", cli=False)
 
     # --- Fondo y colores --------------------------------------------------------
     bg: str = _opt("transparent", "Fondo: transparent, #RRGGBB o fabric.", kind=str)

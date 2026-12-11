@@ -169,14 +169,27 @@ def test_debug_buffers(pattern_files: Files, tmp_path: Path) -> None:
     }  # fmt: skip
 
 
-def test_light_angle_changes_satin_brightness(pattern_files: Files) -> None:
-    """Kajiya-Kay: el brillo del satén depende de su ángulo respecto a la luz."""
+def test_kajiya_kay_depends_on_thread_angle() -> None:
+    """Kajiya-Kay: el brillo es máximo cuando la tangente del hilo es perpendicular a H."""
+    from embroidery_renderer import shading
+
+    opts = RenderOptions(light_angle=0.0, light_elevation=35.0, gloss=30.0)
+    _, half = shading.light_vectors(opts)
+    normal = np.zeros((1, 2, 3), np.float32)
+    normal[..., 2] = 1.0
+    # Píxel 0: hilo a lo largo del eje de la luz. Píxel 1: hilo perpendicular a ella.
+    tangent = np.array([[[1.0, 0.0], [0.0, 1.0]]], np.float32)
+    primary, secondary = shading.kajiya_kay(normal, tangent, half, opts)
+    assert primary[0, 1] > 5.0 * primary[0, 0]
+    assert secondary[0, 1] > secondary[0, 0]
+    assert float(primary.max()) <= 1.0 + 1e-6
+
+
+def test_light_angle_changes_the_image(pattern_files: Files) -> None:
     path = pattern_files[("satin", ".pes")]
-    means = []
-    for angle in (0.0, 90.0):
-        img = np.asarray(render_file(path, light_angle=angle, light_elevation=35.0, **FAST))
-        means.append(float(img[..., :3][img[..., 3] > 200].mean()))
-    assert abs(means[0] - means[1]) > 2.0
+    a = np.asarray(render_file(path, light_angle=0.0, **FAST), np.int16)
+    b = np.asarray(render_file(path, light_angle=90.0, **FAST), np.int16)
+    assert float(np.abs(a - b)[..., :3].mean()) > 1.0
 
 
 # ------------------------------------------------------------------ errores y CLI
@@ -235,3 +248,34 @@ def test_srgb_roundtrip() -> None:
     x = np.linspace(0.0, 1.0, 64, dtype=np.float32)
     assert np.allclose(linear_to_srgb(srgb_to_linear(x)), x, atol=1e-5)
     assert srgb_to_linear(np.float32(0.5)) == pytest.approx(0.2140, abs=1e-3)
+
+
+# ------------------------------------------------------------------- satén denso
+def test_turn_factor_distinguishes_satin_from_running_stitch() -> None:
+    from conftest import satin_column
+
+    satin = extract_stitches(satin_column())
+    # En el zigzag cada extremo interior invierte casi por completo el sentido.
+    assert float(satin.turn[1:-1].min()) > 0.9
+    running = extract_stitches(jumps_and_trims())
+    # En un pespunte recto el hilo continúa: giro 0 salvo en los extremos libres.
+    assert float(running.turn[1:9].max()) < 1e-3
+    assert running.turn[0, 0] == pytest.approx(1.0) and running.turn[9, 1] == pytest.approx(1.0)
+
+
+def test_packing_recentres_visible_strip() -> None:
+    from conftest import satin_column
+
+    st = extract_stitches(satin_column())
+    opts = RenderOptions(**FAST)
+    tr = geo.compute_transform(st.bounds, opts)
+    gb = geo.rasterize(st, tr, opts)
+    before = gb.v.copy()
+    geo.pack_threads(gb, st.lengths, 1.0)
+    inside = gb.stitch_id >= 0
+    # Sin empaquetar solo asoma un canto del cilindro (|v| medio alto); empaquetado, el lomo.
+    assert float(np.abs(gb.v[inside]).mean()) < 0.9 * float(np.abs(before[inside]).mean())
+    assert float(np.abs(gb.v).max()) <= 1.0
+    untouched = gb.v.copy()
+    geo.pack_threads(gb, st.lengths, 0.0)
+    assert np.array_equal(gb.v, untouched)

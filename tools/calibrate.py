@@ -79,12 +79,20 @@ STAGES: tuple[tuple[str, tuple[Param, ...]], ...] = (
         ),
     ),
     ("oclusión", (Param("ao_strength", 0.0, 1.0),)),
-    ("sombras", (Param("shadow_strength", 0.0, 1.0), Param("shadow_softness", 0.3, 3.0))),
+    (
+        "sombras",
+        (
+            Param("shadow_strength", 0.0, 1.0),
+            Param("shadow_softness", 0.3, 3.0),
+            Param("turn_shadow", 0.0, 1.0),
+        ),
+    ),
     ("torsión", (Param("twist_freq", 1.0, 5.0), Param("twist_depth", 0.0, 0.6))),
     (
         "relieve",
         (Param("loft", 0.0, 0.6), Param("loft_shape", 1.0, 2.0), Param("taper_length", 0.1, 1.0)),
     ),
+    ("empaquetado", (Param("packing", 0.0, 1.0), Param("relief_strength", 0.0, 2.0))),
     (
         "cuerpo",
         (
@@ -361,6 +369,29 @@ class Calibrator:
         sheet.save(path)
 
 
+class MultiCalibrator:
+    """Promedia el objetivo de varias parejas (referencia, diseño) para no sobreajustar a una."""
+
+    def __init__(self, calibrators: list[Calibrator]) -> None:
+        self.calibrators = calibrators
+        self.evaluations = 0
+
+    def evaluate(self, values: dict[str, float]) -> Score:
+        self.evaluations += 1
+        scores = [c.evaluate(values) for c in self.calibrators]
+        n = len(scores)
+        names = ("objective", "ssim", "delta_e", "delta_e_local", "hf_ratio", "hist", "profile")
+        return Score(*(sum(getattr(sc, name) for sc in scores) / n for name in names))
+
+    def sheet(self, values: dict[str, float], path: str | Path, zoom: int = 2) -> None:
+        base = Path(path)
+        for i, cal in enumerate(self.calibrators):
+            cal.sheet(values, base.with_name(f"{base.stem}_{i + 1}{base.suffix}"), zoom)
+
+
+AnyCalibrator = Calibrator | MultiCalibrator
+
+
 # ------------------------------------------------------------------------ búsqueda
 def _clip(p: Param, v: float) -> float:
     if p.periodic:
@@ -369,7 +400,7 @@ def _clip(p: Param, v: float) -> float:
 
 
 def coordinate_pass(
-    cal: Calibrator, values: dict[str, float], best: Score, span: float, log: bool = True
+    cal: AnyCalibrator, values: dict[str, float], best: Score, span: float, log: bool = True
 ) -> tuple[dict[str, float], Score]:
     """Una pasada por todos los parámetros, en el orden manual, probando ±span del rango."""
     for stage, group in STAGES:
@@ -389,7 +420,7 @@ def coordinate_pass(
 
 
 def nelder_mead(
-    cal: Calibrator, values: dict[str, float], best: Score, max_evals: int
+    cal: AnyCalibrator, values: dict[str, float], best: Score, max_evals: int
 ) -> tuple[dict[str, float], Score]:
     """Refinamiento Nelder-Mead en coordenadas normalizadas a [0, 1]."""
     params = ALL_PARAMS
@@ -425,7 +456,7 @@ def nelder_mead(
 
 
 def calibrate(
-    cal: Calibrator, start: dict[str, float], *, max_iterations: int = 12, nm_evals: int = 250
+    cal: AnyCalibrator, start: dict[str, float], *, max_iterations: int = 12, nm_evals: int = 250
 ) -> tuple[dict[str, float], Score, list[Score]]:
     """Búsqueda coordenada + Nelder-Mead con parada por mejora de SSIM."""
     values = {p.name: _clip(p, start[p.name]) for p in ALL_PARAMS}
@@ -477,6 +508,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--max-iterations", type=int, default=12)
     ap.add_argument("--nm-evals", type=int, default=250)
     ap.add_argument("--sheet", help="PNG con las ventanas referencia | render del resultado.")
+    ap.add_argument(
+        "--extra",
+        nargs="+",
+        action="append",
+        default=[],
+        metavar=("REF", "DESIGN"),
+        help="Otra pareja 'REF DESIGN [COLORS]'; se promedia el objetivo de todas.",
+    )
     args = ap.parse_args(argv)
 
     from embroidery_renderer.config import make_options
@@ -484,20 +523,29 @@ def main(argv: list[str] | None = None) -> int:
     base = make_options(args.start) if args.start else RenderOptions()
     colors = tuple(c.strip() for c in args.colors.split(",")) if args.colors else None
     t0 = time.perf_counter()
-    cal = Calibrator(
-        args.reference, args.design, colors=colors, n_windows=args.windows,
-        window_px=args.window_px, supersample=args.supersample, base=base,
-    )  # fmt: skip
-    print(f"fondo de la referencia: {cal.bg_kind}; escala: {cal.ppm:.3f} px/mm")
-    print(f"eje Y: IoU sin invertir {cal.flip_ious[0]:.3f}, invertido {cal.flip_ious[1]:.3f} "
-          f"-> flip_y = {cal.flip_y}")  # fmt: skip
+    pairs: list[tuple[str, str, tuple[str, ...] | None]] = [(args.reference, args.design, colors)]
+    for extra in args.extra:
+        if len(extra) not in (2, 3):
+            ap.error("--extra espera 'REF DESIGN [COLORS]'")
+        extra_colors = tuple(c.strip() for c in extra[2].split(",")) if len(extra) == 3 else None
+        pairs.append((extra[0], extra[1], extra_colors))
+    calibrators = []
+    for ref_path, design_path, pair_colors in pairs:
+        one = Calibrator(
+            ref_path, design_path, colors=pair_colors, n_windows=args.windows,
+            window_px=args.window_px, supersample=args.supersample, base=base,
+        )  # fmt: skip
+        print(f"{Path(ref_path).name}: fondo {one.bg_kind}; escala {one.ppm:.3f} px/mm; "
+              f"eje Y: IoU sin invertir {one.flip_ious[0]:.3f}, invertido {one.flip_ious[1]:.3f} "
+              f"-> flip_y = {one.flip_y}")  # fmt: skip
+        calibrators.append(one)
+    cal: AnyCalibrator = calibrators[0] if len(calibrators) == 1 else MultiCalibrator(calibrators)
     start = {p.name: float(getattr(base, p.name)) for p in ALL_PARAMS}
     values, best, history = calibrate(
         cal, start, max_iterations=args.max_iterations, nm_evals=args.nm_evals
     )
-    header = (
-        f"referencia: {Path(args.reference).name}; diseño: {Path(args.design).name}\n{best.line()}"
-    )
+    names = ", ".join(Path(ref_path).name for ref_path, _, _ in pairs)
+    header = f"referencias: {names}" + chr(10) + best.line()
     write_preset(args.output, values, header)
     if args.sheet:
         cal.sheet(values, args.sheet)

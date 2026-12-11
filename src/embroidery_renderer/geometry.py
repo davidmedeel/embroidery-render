@@ -356,6 +356,63 @@ def _raster_scalar(  # pragma: no cover - se ejecuta compilada por numba
                     sid[y, x] = i
 
 
+# Empaquetado: nodos a lo largo de la puntada en los que se mide la franja visible,
+# y semiancho mínimo (en unidades de v) de esa franja.
+PACK_NODES = 6
+PACK_MIN_HALF = 0.12
+PACK_FLATTEN = 1.0
+# Una distribución uniforme en [c − h, c + h] tiene desviación típica h / sqrt(3).
+_UNIFORM_STD_TO_HALF = math.sqrt(3.0)
+
+
+def pack_threads(gb: GBuffer, lengths_mm: NDArray[np.float32], packing: float) -> None:
+    """Recentra `v` sobre la franja visible de cada hilo (modifica `gb.v`).
+
+    En un satén denso cada puntada queda tapada en buena parte por la siguiente
+    y solo asoma una franja de su cilindro. Los hilos reales no se atraviesan:
+    se empaquetan lado a lado y lo que se ve es el lomo de cada uno. Para cada
+    puntada y cada tramo de su longitud se estima la franja visible
+    `[c − h, c + h]` con la media y la desviación típica de `v` de sus píxeles
+    (`h = sqrt(3)·σ`), y se sustituye `v` por `v' = (v − c) / h^(1 − PACK_FLATTEN)`, mezclado con
+    `packing` (0 = cilindros originales, 1 = empaquetado completo).
+    """
+    if packing <= 0.0:
+        return
+    sid = gb.stitch_id
+    valid = sid >= 0
+    if not valid.any():
+        return
+    n = int(lengths_mm.shape[0])
+    ids = sid[valid].astype(np.int64)
+    v = gb.v[valid].astype(np.float64)
+    # Coordenada de nodo en [0, PACK_NODES − 1] a lo largo de la puntada.
+    pos = np.clip(gb.u_mm[valid] / np.maximum(lengths_mm[ids], 1e-3), 0.0, 1.0) * (PACK_NODES - 1)
+    i0 = np.minimum(pos.astype(np.int64), PACK_NODES - 2)
+    frac = (pos - i0).astype(np.float64)
+
+    # Momentos de v por (puntada, nodo), repartidos linealmente entre los dos nodos vecinos.
+    size = n * PACK_NODES
+    k0 = ids * PACK_NODES + i0
+    w0, w1 = 1.0 - frac, frac
+    cnt = np.bincount(k0, w0, size) + np.bincount(k0 + 1, w1, size)
+    s1 = np.bincount(k0, w0 * v, size) + np.bincount(k0 + 1, w1 * v, size)
+    s2 = np.bincount(k0, w0 * v * v, size) + np.bincount(k0 + 1, w1 * v * v, size)
+    safe = np.maximum(cnt, 1e-9)
+    center = s1 / safe
+    half = _UNIFORM_STD_TO_HALF * np.sqrt(np.maximum(s2 / safe - center * center, 0.0))
+    half = np.maximum(half, PACK_MIN_HALF)
+    empty = cnt < 0.5  # nodo sin píxeles: franja completa
+    center[empty] = 0.0
+    half[empty] = 1.0
+
+    c = center[k0] * w0 + center[k0 + 1] * w1
+    h = half[k0] * w0 + half[k0 + 1] * w1
+    # h^(1 − PACK_FLATTEN): con 1 la franja conserva la curvatura del casquete que asoma
+    # (pendientes en ±h); con 0 se reescala a un cilindro completo.
+    packed = np.clip((v - c) / h ** (1.0 - PACK_FLATTEN), -1.0, 1.0)
+    gb.v[valid] = (v + packing * (packed - v)).astype(np.float32)
+
+
 RasterKernel = Callable[..., None]
 
 
