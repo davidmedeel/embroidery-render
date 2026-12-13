@@ -54,7 +54,7 @@ and calibration tools. Requires Python 3.10 or newer.
 To install a fixed release without cloning:
 
 ```bash
-pip install "embroidery-render[fast] @ git+https://github.com/davidmedeel/embroidery-render.git@v1.1.0"
+pip install "embroidery-render[fast] @ git+https://github.com/davidmedeel/embroidery-render.git@v1.2.0"
 ```
 
 ## Command line
@@ -149,7 +149,7 @@ demo runs in the browser.
 
 ## Changelog
 
-See [CHANGELOG.md](CHANGELOG.md). Current version: **1.1.0**.
+See [CHANGELOG.md](CHANGELOG.md). Current version: **1.2.0**.
 
 ## Tools
 

@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-13
+
+Closer to commercial previews on wide satin, long stitches and travel moves, plus an online demo
+and an HTTP API.
+
 ### Added
 
 - Long satin stitches that a file stores as "trim + jump" (satin without auto split) are drawn
@@ -66,4 +71,6 @@ Development versions without tags (package version 0.1.0): CPU deferred-shading 
 (height map, twisted-thread normals, Kajiya-Kay specular, ambient occlusion, self-shadowing),
 PES/DST/JEF/EXP input through pyembroidery, presets, calibration and comparison tools.
 
+[Unreleased]: https://github.com/davidmedeel/embroidery-render/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/davidmedeel/embroidery-render/releases/tag/v1.2.0
 [1.1.0]: https://github.com/davidmedeel/embroidery-render/releases/tag/v1.1.0
