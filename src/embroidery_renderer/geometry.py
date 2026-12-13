@@ -34,6 +34,18 @@ TAPER_FLOOR = 0.25
 # Longitud (mm) a partir de la cual una puntada alcanza todo su arqueo (`loft`);
 # las más cortas se arquean en proporción, para no crear pendientes irreales.
 LOFT_FULL_LENGTH_MM = 3.0
+# Puntadas más largas que esto se aplanan: el hilo tenso de un satén ancho no se arquea más,
+# así que la altura del arco baja con (LOFT_FLAT_FROM_MM / L)^LOFT_LONG_EXPONENT.
+LOFT_FLAT_FROM_MM = 4.0
+LOFT_LONG_EXPONENT = 0.6
+# Satén ancho: entre estas longitudes (mm) la puntada pasa de «satén corto» (columna lisa y
+# sedosa) a «satén largo», donde los hilos se separan y se ve cada uno (ver
+# `long_stitch_weight`). LONG_SATIN_RESTORE es la parte de la textura que se recupera.
+LONG_SATIN_FROM_MM = 3.5
+LONG_SATIN_TO_MM = 7.0
+LONG_SATIN_RESTORE = 0.7
+# Parte del aplanado del empaquetado que se deshace en el satén largo (ver `pack_threads`).
+LONG_PACK_ROUND = 0.8
 # Cobertura mínima para que una puntada se apropie del `stitch_id` de un píxel.
 ID_ALPHA_THRESHOLD = 0.5
 
@@ -123,6 +135,36 @@ def compute_transform(bounds: tuple[float, float, float, float], opts: RenderOpt
     )
 
 
+def loft_amplitude(length_mm: NDArray[Any], loft: float) -> NDArray[np.float32]:
+    """Altura (mm) del arco de cada puntada según su longitud.
+
+    `loft · min(1, L / LOFT_FULL_LENGTH_MM)`, y para `L > LOFT_FLAT_FROM_MM` además
+    `· (LOFT_FLAT_FROM_MM / L)^LOFT_LONG_EXPONENT`: una puntada corta apenas se levanta y
+    una muy larga (satén sin dividir) queda más plana. Es la única fuente de esta fórmula:
+    la usan el rasterizado, las normales y la oclusión.
+    """
+    length = np.asarray(length_mm, dtype=np.float32)
+    factor = np.minimum(np.float32(1.0), length / np.float32(LOFT_FULL_LENGTH_MM))
+    long = length > np.float32(LOFT_FLAT_FROM_MM)
+    flat = (np.float32(LOFT_FLAT_FROM_MM) / np.maximum(length, np.float32(1e-6))) ** np.float32(
+        LOFT_LONG_EXPONENT
+    )
+    factor = np.where(long, factor * flat, factor)
+    return (np.float32(loft) * factor).astype(np.float32)
+
+
+def long_stitch_weight(length_mm: NDArray[Any]) -> NDArray[np.float32]:
+    """0 para puntadas cortas y 1 para las muy largas: `smoothstep(FROM, TO, L)`."""
+    length = np.asarray(length_mm, dtype=np.float32)
+    t = np.clip(
+        (length - np.float32(LONG_SATIN_FROM_MM))
+        / np.float32(LONG_SATIN_TO_MM - LONG_SATIN_FROM_MM),
+        0.0,
+        1.0,
+    )
+    return (t * t * (3.0 - 2.0 * t)).astype(np.float32)
+
+
 def _smoothstep01(t: NDArray[Any]) -> NDArray[np.float32]:
     c = np.clip(t, 0.0, 1.0).astype(np.float32, copy=False)
     return c * c * (np.float32(3.0) - np.float32(2.0) * c)
@@ -145,7 +187,7 @@ def _raster_numpy(
     compress: float,
     max_h: float,
     inv_scale: float,
-    loft: float,
+    amps: NDArray[np.float32],
     loft_shape: float,
 ) -> None:
     """Implementación de referencia en NumPy (ver `_raster_scalar` para la versión compilada)."""
@@ -185,7 +227,7 @@ def _raster_numpy(
         taper_len = min(taper_px, 0.5 * (length + 2.0 * cap))
         taper = f32(TAPER_FLOOR) + f32(1.0 - TAPER_FLOOR) * _smoothstep01(d_end / f32(taper_len))
         u_px = np.clip(along, 0.0, f32(length))
-        amp = loft * min(1.0, length * inv_scale / LOFT_FULL_LENGTH_MM)
+        amp = float(amps[i])
         arch = f32(amp) * np.maximum(np.sin(u_px * f32(math.pi / length)), 0.0) ** f32(loft_shape)
         h_new = np.minimum(
             f32(base) + f32(thread_h) * np.sqrt(1.0 - v * v) * taper + arch, f32(max_h)
@@ -229,7 +271,7 @@ def _raster_scalar(  # pragma: no cover - se ejecuta compilada por numba
     compress: float,
     max_h: float,
     inv_scale: float,
-    loft: float,
+    amps: NDArray[np.float32],
     loft_shape: float,
 ) -> None:
     """Mismo algoritmo que `_raster_numpy`, escrito con bucles escalares para numba."""
@@ -293,7 +335,7 @@ def _raster_scalar(  # pragma: no cover - se ejecuta compilada por numba
             continue
         base = compress * h_sum / a_sum
         taper_len = min(taper_px, 0.5 * (length + 2.0 * cap))
-        amp = loft * min(1.0, length * inv_scale / LOFT_FULL_LENGTH_MM)
+        amp = float(amps[i])
         c0 = col[i, 0]
         c1 = col[i, 1]
         c2 = col[i, 2]
@@ -422,7 +464,16 @@ def pack_threads(gb: GBuffer, lengths_mm: NDArray[np.float32], packing: float) -
     h = half[k0] * w0 + half[k0 + 1] * w1
     # h^(1 − PACK_FLATTEN): con 1 la franja conserva la curvatura del casquete que asoma
     # (pendientes en ±h); con 0 se reescala a un cilindro completo.
-    packed = np.clip((v - c) / h ** (1.0 - PACK_FLATTEN), -1.0, 1.0)
+    # En el satén largo cada franja visible se sombrea como un hilo entero (exponente → 1):
+    # así cada hilo tiene su propio brillo, como en los simuladores.
+    # La potencia se calcula por nodo (pocos valores por puntada) y se interpola.
+    long_lut = long_stitch_weight(lengths_mm).astype(np.float64)
+    exponent = 1.0 - PACK_FLATTEN * (1.0 - LONG_PACK_ROUND * np.repeat(long_lut, PACK_NODES))
+    if not bool(np.any(exponent)):
+        packed = np.clip(v - c, -1.0, 1.0)
+    else:
+        scale = half**exponent
+        packed = np.clip((v - c) / (scale[k0] * w0 + scale[k0 + 1] * w1), -1.0, 1.0)
     # Posición normalizada en la franja visible (para el surco entre hilos).
     strip = np.abs(v)
     strip += packing * (np.clip(np.abs(v - c) / h, 0.0, 1.0) - strip)
@@ -496,6 +547,8 @@ def rasterize(
 
     width_px = opts.thread_width * transform.scale
     kernel, _ = raster_backend(force_numpy)
+    seg_mm = np.hypot(p1[:, 0] - p0[:, 0], p1[:, 1] - p0[:, 1]) / np.float32(transform.scale)
+    amps = loft_amplitude(seg_mm, opts.loft)
     kernel(
         p0, p1, col, color_pm, height, tan_pm, u_pm, v_pm, alpha, sid,
         float(width_px / 2.0),
@@ -504,7 +557,7 @@ def rasterize(
         float(opts.compress),
         float(opts.max_height),
         float(1.0 / transform.scale),
-        float(opts.loft),
+        amps,
         float(opts.loft_shape),
     )  # fmt: skip
     if not np.array_equal(order, np.arange(order.size)):

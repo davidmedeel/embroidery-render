@@ -8,6 +8,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Long satin stitches that a file stores as "trim + jump" (satin without auto split) are drawn
+  as thread, as commercial previews do.
+- Rendered images leave out the tail of a travel move: the stitch right after a jump that
+  continues the jump's line. `--show-travel` (and the web stitch view) keeps them and the web view
+  draws jumps and trims as dashed lines.
+- Wide satin: long stitches get a flatter arch, rounder thread strips, stronger twist and their
+  thread texture back, so wide columns look like thread instead of plastic.
 - Online demo on GitHub Pages (https://davidmedeel.github.io/embroidery-render/): renders in the browser with Pyodide; files are never uploaded.
 - The web demo serves its Python dependencies itself (no PyPI lookups on each visit), defaults to
   1200 px and shows a copyright line with the current year.

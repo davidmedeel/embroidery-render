@@ -10,7 +10,7 @@ from numpy.typing import NDArray
 from scipy import ndimage
 
 from .config import RenderOptions
-from .geometry import LOFT_FULL_LENGTH_MM, GBuffer
+from .geometry import LONG_SATIN_RESTORE, GBuffer, loft_amplitude, long_stitch_weight
 from .parallel import run_all, worker_count
 
 FloatArray = NDArray[np.float32]
@@ -124,9 +124,7 @@ def ambient_occlusion(
     occl += np.float32(END_AO) * (1.0 - t * t * (3.0 - 2.0 * t))
     # Arco: las zonas bajas de cada puntada quedan enterradas entre las vecinas.
     if opts.loft > 0.0:
-        amp = np.float32(opts.loft / thread_h) * np.minimum(
-            1.0, length / np.float32(LOFT_FULL_LENGTH_MM)
-        )
+        amp = loft_amplitude(lut, opts.loft)[gb.stitch_id] / np.float32(thread_h)
         x = np.float32(math.pi) * np.clip(gb.u_mm / np.maximum(length, 1e-3), 0.0, 1.0)
         occl += (
             np.float32(ARCH_AO)
@@ -148,7 +146,11 @@ def ambient_occlusion(
     if turn is not None:
         # En el satén las puntadas vecinas forman una sola superficie: frontera más suave.
         mean_turn = np.concatenate([turn.astype(np.float32).mean(axis=1), np.zeros(1, np.float32)])
-        edge *= 1.0 - np.float32(SATIN_EDGE_DAMP) * mean_turn[sid]
+        damp = np.float32(SATIN_EDGE_DAMP) * mean_turn
+        long_lut = long_stitch_weight(lengths_mm)
+        if bool(long_lut.any()):
+            damp[:-1] *= 1.0 - np.float32(LONG_SATIN_RESTORE) * long_lut
+        edge *= 1.0 - damp[sid]
     occl += np.float32(EDGE_AO) * edge
 
     ao = 1.0 - np.float32(opts.ao_strength) * occl

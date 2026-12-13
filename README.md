@@ -80,6 +80,7 @@ embroidery-render design.dst preview.png --bg fabric --colors "#203a8f,#f2b600"
 | `--bg`, `--fabric-color` | `transparent`, `#RRGGBB` or `fabric`. |
 | `--colors` | Thread palette override: `"#RRGGBB,#RRGGBB,..."`. |
 | `--palette` | PES colours: `file` (RGB of the thread list, default) or `pec` (fixed Brother palette of the PEC block). |
+| `--show-travel` | Viewing mode: keep travel threads and the tails of jumps that a rendered image leaves out. |
 | `--auto-trim-mm` | Hide travel threads between objects that the file does not trim (after a tie-off, over bare fabric, path at least this long). Default 2.5; 0 disables it. |
 | `--seed` | Seed for all procedural noise. |
 | `--config preset.toml` | Load a preset. Precedence: defaults < preset < flags. |

@@ -13,7 +13,14 @@ from numpy.typing import NDArray
 from scipy import ndimage
 
 from .config import RenderOptions
-from .geometry import CAP_RATIO, LOFT_FULL_LENGTH_MM, TAPER_FLOOR, GBuffer
+from .geometry import (
+    CAP_RATIO,
+    LONG_SATIN_RESTORE,
+    TAPER_FLOOR,
+    GBuffer,
+    loft_amplitude,
+    long_stitch_weight,
+)
 from .parallel import run_all
 
 FloatArray = NDArray[np.float32]
@@ -40,6 +47,8 @@ SATIN_GROOVE_DAMP = 0.75
 SATIN_TWIST_DAMP = 0.85
 # En rellenos (el hilo sigue recto) el surco entre filas se queda en esta fracción.
 FILL_GROOVE_SCALE = 0.7
+# En el satén largo la inclinación de la torsión se multiplica por 1 + esto.
+LONG_TWIST_BOOST = 4.0
 # Alcance (mm) del hueco del punto de aguja, medido en el lomo del hilo.
 NEEDLE_REACH_MM = 0.22
 # Valores medios del surco (s uniforme en [0, 1]) y de la estría (fase uniforme). Se
@@ -70,7 +79,7 @@ def along_slope(gb: GBuffer, lengths_mm: FloatArray, opts: RenderOptions) -> Flo
 
     Deriva el perfil del G-buffer: `thread_h · sqrt(1 − v²) · taper'(u)
     + amp · q · sin(π·u/L)^(q−1) · cos(π·u/L) · π/L`,
-    con `amp = loft · min(1, L / LOFT_FULL_LENGTH_MM)`.
+    con `amp = loft_amplitude(L, loft)`.
     Positiva cuando el hilo sube al avanzar en el sentido de cosido.
     """
     lut = np.concatenate([lengths_mm.astype(np.float32), np.zeros(1, np.float32)])
@@ -86,7 +95,7 @@ def along_slope(gb: GBuffer, lengths_mm: FloatArray, opts: RenderOptions) -> Flo
     d_taper *= np.where(d_start <= d_stop, 1.0, -1.0).astype(np.float32)
     thread_h = np.float32(opts.thread_width * opts.thread_height)
     slope = thread_h * np.sqrt(np.maximum(1.0 - gb.v * gb.v, 0.0)) * d_taper
-    amp = np.float32(opts.loft) * np.minimum(1.0, length / np.float32(LOFT_FULL_LENGTH_MM))
+    amp = loft_amplitude(lut, opts.loft)[gb.stitch_id]  # por puntada, no por píxel
     q = np.float32(opts.loft_shape)
     x = np.float32(math.pi) * np.clip(u / safe_len, 0.0, 1.0)
     # d/du [amp · sin(x)^q] = amp · q · sin(x)^(q−1) · cos(x) · π/L
@@ -181,7 +190,13 @@ def normals_from(
 
     if opts.twist_depth != 0.0 and opts.twist_freq != 0.0:
         phase = twist_phase(gb, opts)
-        theta = np.float32(opts.twist_depth) * np.sin(phase)
+        depth = np.float32(opts.twist_depth)
+        long_lut = long_stitch_weight(lengths_mm)
+        if LONG_TWIST_BOOST > 0.0 and bool(long_lut.any()):
+            # Satén largo: la torsión se marca más y el brillo se rompe en trazos.
+            boost = np.concatenate([1.0 + np.float32(LONG_TWIST_BOOST) * long_lut, [1.0]])
+            depth = depth * boost.astype(np.float32)[gb.stitch_id]
+        theta = depth * np.sin(phase)
         cos_t = np.cos(theta)
         sin_t = np.sin(theta)
         nx, ny, nz = n[..., 0].copy(), n[..., 1].copy(), n[..., 2].copy()
@@ -277,6 +292,9 @@ def thread_cavity(
       efecto acanalado) y aún más en el satén, que debe leerse como un volumen continuo.
     * Estría de torsión: `1 − k · ((1 + cos φ) / 2)^TWIST_GROOVE_POWER`, con la fase `φ`
       de `normals_from` y `k = twist_groove · (1 − SATIN_TWIST_DAMP · giro medio)`.
+    * Satén largo: con `lengths_mm`, en las puntadas largas (satén sin dividir) se recupera
+      `LONG_SATIN_RESTORE · long_stitch_weight(L)` de la textura que el satén atenúa: los
+      hilos de una columna ancha se separan y se ve cada uno, como en los simuladores.
     * Punto de aguja (necesita `lengths_mm`): donde una puntada continúa recta en la
       siguiente (tatami, pespunte) el hilo entra en la tela y deja un hueco en forma de
       huso: `1 − needle_dip · (1 − giro_extremo) · (1 − smoothstep(d / r))`, con `d` la
@@ -296,20 +314,29 @@ def thread_cavity(
     else:
         turn_lut = None
         mean_turn = np.zeros(gb.height.shape, np.float32)
+    # En el satén largo (sin dividir) los hilos se separan: se recupera parte de la textura.
+    restore: FloatArray | np.float32 = np.float32(0.0)
+    if lengths_mm is not None:
+        long_lut = long_stitch_weight(lengths_mm)
+        if bool(long_lut.any()):
+            lut = np.concatenate([np.float32(LONG_SATIN_RESTORE) * long_lut, [0.0]])
+            restore = lut.astype(np.float32)[sid]
     if opts.groove > 0.0:
         s = np.clip(
             (gb.strip_pos() - np.float32(GROOVE_START)) / np.float32(1.0 - GROOVE_START), 0.0, 1.0
         )
         ramp = s * s * (3.0 - 2.0 * s)
+        satin = np.float32(1.0 - SATIN_GROOVE_DAMP) + np.float32(SATIN_GROOVE_DAMP) * restore
         k = np.float32(opts.groove) * (
-            np.float32(FILL_GROOVE_SCALE) * (1.0 - mean_turn)
-            + np.float32(1.0 - SATIN_GROOVE_DAMP) * mean_turn
+            np.float32(FILL_GROOVE_SCALE) * (1.0 - mean_turn) + satin * mean_turn
         )
         out *= (1.0 - k * ramp) / (1.0 - k * np.float32(GROOVE_MEAN))
     if opts.twist_groove > 0.0 and opts.twist_freq != 0.0:
         phase = twist_phase(gb, opts)
         ridge = (0.5 + 0.5 * np.cos(phase)) ** np.float32(TWIST_GROOVE_POWER)
-        k = np.float32(opts.twist_groove) * (1.0 - np.float32(SATIN_TWIST_DAMP) * mean_turn)
+        k = np.float32(opts.twist_groove) * (
+            1.0 - np.float32(SATIN_TWIST_DAMP) * mean_turn * (1.0 - restore)
+        )
         out *= (1.0 - k * ridge) / (1.0 - k * np.float32(TWIST_GROOVE_MEAN))
     if opts.needle_dip > 0.0 and lengths_mm is not None:
         lut = np.concatenate([lengths_mm.astype(np.float32), np.zeros(1, np.float32)])

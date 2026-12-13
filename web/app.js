@@ -119,7 +119,7 @@ function formatBytes(n) {
   return n < 1024 * 1024 ? `${(n / 1024).toFixed(0)} KB` : `${(n / 1048576).toFixed(1)} MB`;
 }
 
-function drawPreview(info, segments, thread) {
+function drawPreview(info, segments, thread, jumps) {
   const canvas = $("stitch-canvas");
   const box = canvas.parentElement.getBoundingClientRect();
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -153,6 +153,20 @@ function drawPreview(info, segments, thread) {
     ctx.lineTo(ox + segments[k + 2] * scale, oy + segments[k + 3] * scale);
   }
   ctx.stroke();
+  // Saltos y cortes: línea discontinua fina (en el PNG renderizado no aparecen).
+  if (jumps && jumps.length) {
+    ctx.save();
+    ctx.setLineDash([3, 3]);
+    ctx.lineWidth = 0.8;
+    ctx.strokeStyle = "rgba(60, 60, 60, 0.55)";
+    ctx.beginPath();
+    for (let k = 0; k < jumps.length; k += 4) {
+      ctx.moveTo(ox + jumps[k] * scale, oy + jumps[k + 1] * scale);
+      ctx.lineTo(ox + jumps[k + 2] * scale, oy + jumps[k + 3] * scale);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
 }
 
 async function loadFile(name, buffer) {
@@ -181,7 +195,7 @@ async function loadFile(name, buffer) {
       return s;
     }));
     $("file-card").hidden = false;
-    drawPreview(res.info, res.segments, res.thread);
+    drawPreview(res.info, res.segments, res.thread, res.jumps);
     current.preview = res;
     setState("loaded");
     setStatus("");
@@ -253,7 +267,7 @@ document.querySelector('#options select[name="palette"]').addEventListener("chan
 });
 window.addEventListener("resize", () => {
   if (current && current.preview && !$("file-card").hidden) {
-    drawPreview(current.preview.info, current.preview.segments, current.preview.thread);
+    drawPreview(current.preview.info, current.preview.segments, current.preview.thread, current.preview.jumps);
   }
 });
 

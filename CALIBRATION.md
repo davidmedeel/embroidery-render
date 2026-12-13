@@ -162,6 +162,33 @@ negros, blancos, pastel y saturados). Cuatro conclusiones:
   pequeños a 11,8 px/mm) a 1,3 (diseños grandes a 8,9 px/mm). Wilcom parece atenuar el detalle
   fino al reducir la imagen; el render lo mantiene en milímetros.
 
+## Satén ancho, puntadas largas y traslados
+
+**Satén ancho.** Con el diseño Devil & Angel (satén de 7 mm) frente a Wilcom, las columnas anchas
+salían como un tubo liso con una banda brillante: aspecto de plástico. En Wilcom cada hilo es
+un cilindro con su propio brillo, roto en trazos por la torsión. Cuatro cambios, solo para
+puntadas largas (`long_stitch_weight`: de 0 a 1 entre 3,5 y 7 mm):
+
+- el arco deja de crecer a partir de 4 mm y baja con `(4 / L)^0,6` (`loft_amplitude`, la única
+  fuente de la fórmula para el rasterizado, las normales y la oclusión);
+- el empaquetado sombrea cada franja visible como un hilo entero (`LONG_PACK_ROUND` 0,8);
+- se recupera el 70 % de la textura que el satén atenúa: surco, estría de torsión y frontera de AO
+  (`LONG_SATIN_RESTORE`);
+- la inclinación de la torsión se multiplica por 5 (`LONG_TWIST_BOOST` 4).
+
+El detalle fino del Devil frente a Wilcom pasa de 0,34 a 0,50 y el ΔE local de 4,44 a 4,20. En
+las diez referencias anteriores el SSIM medio no cambia (0,7119 → 0,7112).
+
+**Puntadas largas guardadas como salto.** Sin la división automática del satén, las puntadas más
+largas que el límite de la máquina se guardan como `STITCH, TRIM, JUMP, STITCH` (esta última de
+longitud cero). Wilcom las dibuja como hilo. `_restore_long_stitches` las recupera cuando forman
+tandas o siguen a puntadas largas del mismo satén. En el diseño de Pooh son 150 puntadas del swoosh.
+
+**Colas de traslado.** Los traslados se guardan en saltos de unos 7 mm y a veces el último tramo
+queda como una puntada. Esa puntada va en la misma dirección que el salto (menos de 3° en los 12
+casos de Saitama) y con casi la misma longitud. `_jump_tails` la oculta al renderizar (menos de
+6° y entre 0,5 y 1,6 veces el salto); `show_travel` la mantiene para el modo de visualización.
+
 ## Decisiones para no sobreajustar
 
 - El optimizador tiende a adelgazar el hilo (0,31–0,35 mm): sube el SSIM, pero los bordes de las

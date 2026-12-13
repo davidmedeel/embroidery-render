@@ -126,6 +126,11 @@ class RenderOptions:
         DEFAULT_AUTO_TRIM_MM,
         "Oculta hilos de traslado entre objetos de al menos estos mm sobre tela vacía (0 = no).",
     )
+    show_travel: bool = _opt(
+        False,
+        "Muestra los hilos de traslado y las colas de los saltos (modo de visualización).",
+        kind=bool,
+    )
     flip_y: bool = _opt(False, "Invierte el eje Y del diseño.", kind=bool, cli=False)
 
     # --- Varios -----------------------------------------------------------------

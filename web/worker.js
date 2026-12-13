@@ -28,7 +28,7 @@ async function boot() {
 import io, time
 import numpy as np
 from embroidery_renderer import render_file
-from embroidery_renderer.parser import load_stitches
+from embroidery_renderer.parser import jump_segments, load_stitches, read_pattern
 
 def _save(data, name):
     raw = data.to_bytes() if hasattr(data, "to_bytes") else bytes(data)
@@ -39,7 +39,10 @@ def _save(data, name):
 
 def inspect_bytes(data, name, palette):
     """Datos para la ficha del archivo y una vista previa plana de las puntadas."""
-    st = load_stitches(_save(data, name), palette=palette)
+    path = _save(data, name)
+    # Modo de visualización: se muestran los hilos de traslado y, aparte, los saltos.
+    st = load_stitches(path, palette=palette, show_travel=True)
+    jumps = jump_segments(read_pattern(path))
     x0, y0, x1, y1 = st.bounds
     seg = np.concatenate([st.p0, st.p1], axis=1).astype(np.float32).ravel()
     colors = ["#%02x%02x%02x" % tuple(int(round(c * 255)) for c in rgb) for rgb in st.palette_srgb]
@@ -50,6 +53,7 @@ def inspect_bytes(data, name, palette):
         "colors": colors,
         "segments": seg.tobytes(),
         "thread": st.thread_index.astype(np.uint16).tobytes(),
+        "jumps": jumps.ravel().tobytes(),
     }
 
 def render_bytes(data, name, options):
@@ -85,9 +89,11 @@ self.onmessage = async (event) => {
       res.destroy();
       const segments = new Float32Array(info.segments.slice().buffer);
       const thread = new Uint16Array(info.thread.slice().buffer);
+      const jumps = new Float32Array(info.jumps.slice().buffer);
       delete info.segments;
       delete info.thread;
-      postMessage({ type: "inspected", id, info, segments, thread }, [segments.buffer, thread.buffer]);
+      delete info.jumps;
+      postMessage({ type: "inspected", id, info, segments, thread, jumps }, [segments.buffer, thread.buffer, jumps.buffer]);
     } else if (action === "render") {
       const fn = pyodide.globals.get("render_bytes");
       const res = fn(data, name, pyodide.toPy(options));

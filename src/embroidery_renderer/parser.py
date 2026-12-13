@@ -39,6 +39,17 @@ TRAVEL_MIN_STITCH_MM = 0.6
 # Fracción mínima de una puntada de traslado que debe ir sobre tela vacía para ocultarla.
 TRAVEL_BARE_FRACTION = 0.4
 
+# --- Puntadas largas guardadas como salto (satén sin división automática) -----
+# Un salto de hasta esta longitud que repite el patrón «puntada, corte, salto, puntada de
+# longitud cero, corte» es en realidad una puntada larga (ver `_restore_long_stitches`).
+LONG_STITCH_MAX_MM = 20.0
+# --- Colas de traslado tras un salto --------------------------------------------
+# Desviación máxima (grados) respecto al salto y rango de longitudes relativas al salto.
+TAIL_MAX_ANGLE_DEG = 6.0
+TAIL_LENGTH_RATIO = (0.5, 1.6)
+# Puntadas seguidas que puede tener una cola de traslado.
+TAIL_MAX_SEGMENTS = 3
+
 # Giro asignado a un extremo de puntada sin puntada contigua (ver `_turn_factors`).
 FREE_END_TURN = 1.0
 
@@ -227,6 +238,97 @@ def _bare_fraction(
     return np.where(n_int > 0, n_alone / np.maximum(n_int, 1.0), 0.0)
 
 
+def _restore_long_stitches(
+    cmd: NDArray[np.int64], xy: NDArray[np.float64]
+) -> tuple[NDArray[np.int64], NDArray[np.bool_]]:
+    """Recupera las puntadas largas que el archivo guarda como «corte + salto».
+
+    Cuando un satén no tiene la división automática activada, algunos programas guardan
+    las puntadas más largas que el límite de la máquina como `STITCH, TRIM, JUMP, STITCH`
+    con la última puntada de longitud cero, seguida de otro corte. Los simuladores las
+    dibujan como hilo. Se reconoce un salto `j` así cuando:
+
+    * va precedido de `TRIM` y antes de `STITCH`, y lo sigue un `STITCH` en el mismo punto
+      tras el que no se sigue cosiendo (corte, salto, cambio de color o fin);
+    * mide como mucho `LONG_STITCH_MAX_MM`;
+    * forma parte de una tanda de al menos dos, o la puntada anterior es larga (al menos
+      la mitad del salto): es la continuación de un satén.
+
+    Devuelve los comandos con esos saltos convertidos en `STITCH` y la máscara de los
+    cortes que hay que descartar delante de ellos.
+    """
+    n = cmd.size
+    S, J, T = pyembroidery.STITCH, pyembroidery.JUMP, pyembroidery.TRIM
+    found: list[int] = []
+    for j in np.nonzero(cmd == J)[0]:
+        if j < 2 or j + 1 >= n or cmd[j - 1] != T or cmd[j - 2] != S or cmd[j + 1] != S:
+            continue
+        if float(np.hypot(*(xy[j + 1] - xy[j]))) > MIN_SEGMENT_MM:
+            continue
+        if j + 2 < n and cmd[j + 2] == S:
+            continue  # tras el salto se sigue cosiendo: es el comienzo de otro objeto
+        length = float(np.hypot(*(xy[j] - xy[j - 2])))
+        if MIN_SEGMENT_MM <= length <= LONG_STITCH_MAX_MM:
+            found.append(int(j))
+    marked = set(found)
+    out = cmd.copy()
+    drop = np.zeros(n, bool)
+    for j in found:
+        length = float(np.hypot(*(xy[j] - xy[j - 2])))
+        prev = float(np.hypot(*(xy[j - 2] - xy[j - 3]))) if j >= 3 and cmd[j - 3] == S else 0.0
+        if (j - 3) in marked or (j + 3) in marked or prev >= 0.5 * length:
+            out[j] = S
+            drop[j - 1] = True
+    return out, drop
+
+
+def _jump_tails(
+    cmd: NDArray[np.int64], xy: NDArray[np.float64], idx: NDArray[np.int64]
+) -> NDArray[np.bool_]:
+    """Segmentos que son el final de un traslado: siguen la línea del salto anterior.
+
+    Los traslados largos se guardan como saltos de unos 7 mm y, a menudo, el último tramo
+    queda como una puntada normal. Ese hilo cruza otros objetos y no se borda de verdad
+    (la máquina lo corta). Un segmento es cola de traslado si su tramo empieza justo
+    después de un `JUMP`, va en la misma dirección que el salto (menos de
+    `TAIL_MAX_ANGLE_DEG`) y mide entre `TAIL_LENGTH_RATIO` veces el salto. Se encadenan
+    hasta `TAIL_MAX_SEGMENTS` segmentos seguidos que cumplan lo mismo.
+    """
+    hide = np.zeros(idx.size, bool)
+    cos_max = np.cos(np.radians(TAIL_MAX_ANGLE_DEG))
+    lo, hi = TAIL_LENGTH_RATIO
+    position = {int(c): k for k, c in enumerate(idx)}
+    for k, c in enumerate(idx):
+        c = int(c)
+        if c < 3 or cmd[c - 2] != pyembroidery.JUMP:
+            continue
+        # Inicio del salto: el último punto con posición real (puntada o salto anterior);
+        # los cortes y cambios de color no siempre guardan la posición actual.
+        start = c - 3
+        while start >= 0 and cmd[start] not in (pyembroidery.STITCH, pyembroidery.JUMP):
+            start -= 1
+        if start < 0:
+            continue
+        jump = xy[c - 2] - xy[start]
+        jl = float(np.hypot(*jump))
+        if jl < MIN_SEGMENT_MM or float(np.hypot(*(xy[c - 1] - xy[c - 2]))) > 0.2:
+            continue
+        kk, cc = k, c
+        for _ in range(TAIL_MAX_SEGMENTS):
+            seg = xy[cc] - xy[cc - 1]
+            sl = float(np.hypot(*seg))
+            if sl < MIN_SEGMENT_MM or not (lo * jl <= sl <= hi * jl):
+                break
+            if float(np.dot(seg, jump)) / (sl * jl) < cos_max:
+                break
+            hide[kk] = True
+            nxt = position.get(cc + 1)
+            if nxt is None:
+                break
+            kk, cc = nxt, cc + 1
+    return hide
+
+
 def _travel_mask(
     idx: NDArray[np.int64],
     p0: NDArray[np.float64],
@@ -293,19 +395,28 @@ def extract_stitches(
     has_color: bool = True,
     flip_y: bool = False,
     auto_trim_mm: float = DEFAULT_AUTO_TRIM_MM,
+    show_travel: bool = False,
 ) -> StitchData:
     """Convierte un `EmbPattern` en segmentos visibles.
 
     Un segmento existe solo entre dos STITCH consecutivos sin JUMP, TRIM,
     COLOR_CHANGE, STOP ni END entre medias; el primer STITCH tras un salto o
-    corte no se une al punto anterior. Además se ocultan los hilos de traslado entre
-    objetos que el archivo no corta (`_travel_mask`, umbral `auto_trim_mm`; 0 lo desactiva).
+    corte no se une al punto anterior.
+
+    * Las puntadas largas guardadas como «corte + salto» se recuperan siempre
+      (`_restore_long_stitches`).
+    * Salvo con `show_travel` (modo de visualización), se ocultan los hilos de traslado:
+      el que sale de un remate y cruza tela vacía (`_travel_mask`, umbral `auto_trim_mm`;
+      0 lo desactiva) y la cola de un traslado tras un salto (`_jump_tails`).
     """
     raw = np.asarray(pattern.stitches, dtype=np.float64).reshape(-1, 3)
     if raw.shape[0] == 0:
         raise EmbroideryError("El diseño no contiene puntadas.")
     cmd = raw[:, 2].astype(np.int64) & pyembroidery.COMMAND_MASK
     xy = raw[:, :2] / UNITS_PER_MM
+    cmd, drop = _restore_long_stitches(cmd, xy)
+    if drop.any():
+        cmd, xy = cmd[~drop], xy[~drop]
 
     is_stitch = cmd == pyembroidery.STITCH
     # Bloque de color de cada comando: número de COLOR_CHANGE anteriores.
@@ -320,8 +431,8 @@ def extract_stitches(
     length = np.hypot(p1[:, 0] - p0[:, 0], p1[:, 1] - p0[:, 1])
     keep = length >= MIN_SEGMENT_MM
     idx, p0, p1 = idx[keep], p0[keep], p1[keep]
-    if idx.size:
-        travel = _travel_mask(idx, p0, p1, auto_trim_mm)
+    if idx.size and not show_travel:
+        travel = _travel_mask(idx, p0, p1, auto_trim_mm) | _jump_tails(cmd, xy, idx)
         idx, p0, p1 = idx[~travel], p0[~travel], p1[~travel]
     if idx.size == 0:
         raise EmbroideryError("El diseño no tiene puntadas visibles (solo saltos o cortes).")
@@ -344,6 +455,26 @@ def extract_stitches(
         palette_srgb=palette,
         turn=turn,
     )
+
+
+def jump_segments(pattern: Any, *, flip_y: bool = False) -> NDArray[np.float32]:
+    """Saltos del diseño como segmentos `(x0, y0, x1, y1)` en mm, para el modo de visualización.
+
+    Las puntadas largas que `_restore_long_stitches` recupera no cuentan como saltos.
+    """
+    raw = np.asarray(pattern.stitches, dtype=np.float64).reshape(-1, 3)
+    if raw.shape[0] < 2:
+        return np.zeros((0, 4), np.float32)
+    cmd = raw[:, 2].astype(np.int64) & pyembroidery.COMMAND_MASK
+    xy = raw[:, :2] / UNITS_PER_MM
+    cmd, drop = _restore_long_stitches(cmd, xy)
+    cmd, xy = cmd[~drop], xy[~drop]
+    j = np.nonzero(cmd[1:] == pyembroidery.JUMP)[0] + 1
+    seg = np.concatenate([xy[j - 1], xy[j]], axis=1)
+    seg = seg[np.hypot(seg[:, 2] - seg[:, 0], seg[:, 3] - seg[:, 1]) >= MIN_SEGMENT_MM]
+    if flip_y:
+        seg[:, [1, 3]] *= -1.0
+    return seg.astype(np.float32)
 
 
 def pec_palette(path: str | Path) -> tuple[str, ...] | None:
@@ -401,6 +532,7 @@ def load_stitches(
     flip_y: bool = False,
     auto_trim_mm: float = DEFAULT_AUTO_TRIM_MM,
     palette: str = "file",
+    show_travel: bool = False,
 ) -> StitchData:
     """Lee un archivo y devuelve sus segmentos visibles (colores según `resolve_colors`)."""
     pattern = read_pattern(path)
@@ -411,6 +543,7 @@ def load_stitches(
         has_color=has_color,
         flip_y=flip_y,
         auto_trim_mm=auto_trim_mm,
+        show_travel=show_travel,
     )
 
 
@@ -419,6 +552,7 @@ __all__ = [
     "SUPPORTED_EXTENSIONS",
     "StitchData",
     "extract_stitches",
+    "jump_segments",
     "load_stitches",
     "pec_palette",
     "resolve_colors",

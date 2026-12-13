@@ -31,7 +31,12 @@ def build_parser() -> argparse.ArgumentParser:
         default = f.default
         text = f"{f.metadata['help']} (defecto: {default})"
         # default=None para distinguir «no indicado» y respetar el preset.
-        parser.add_argument(flag, dest=f.name, type=kind, default=None, help=text)
+        if kind is bool:
+            parser.add_argument(
+                flag, dest=f.name, action=argparse.BooleanOptionalAction, default=None, help=text
+            )
+        else:
+            parser.add_argument(flag, dest=f.name, type=kind, default=None, help=text)
     return parser
 
 

@@ -203,7 +203,11 @@ def render_pattern(pattern: Any, options: RenderOptions | None = None) -> Image.
     opts = options if options is not None else RenderOptions()
     opts.validate()
     stitches = extract_stitches(
-        pattern, colors=opts.colors, flip_y=opts.flip_y, auto_trim_mm=opts.auto_trim_mm
+        pattern,
+        colors=opts.colors,
+        flip_y=opts.flip_y,
+        auto_trim_mm=opts.auto_trim_mm,
+        show_travel=opts.show_travel,
     )
     image, _ = render_stitches(stitches, opts)
     return image
@@ -226,6 +230,7 @@ def render_file_timed(
         has_color=has_color,
         flip_y=opts.flip_y,
         auto_trim_mm=opts.auto_trim_mm,
+        show_travel=opts.show_travel,
     )
     parse_time = time.perf_counter() - start
     image, timings = render_stitches(stitches, opts)

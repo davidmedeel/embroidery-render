@@ -90,7 +90,8 @@
       ]
     ],
     "source": "Source code",
-    "developed_by": "Developed by"
+    "developed_by": "Developed by",
+    "preview_hint": "Stitch view with travel threads; dashed lines are jumps and trims. The rendered PNG leaves them out."
   },
   "es": {
     "lang": "es",
@@ -183,6 +184,7 @@
       ]
     ],
     "source": "Código fuente",
-    "developed_by": "Desarrollado por"
+    "developed_by": "Desarrollado por",
+    "preview_hint": "Vista de puntadas con los hilos de traslado; las líneas discontinuas son saltos y cortes. El PNG renderizado no los incluye."
   }
 }

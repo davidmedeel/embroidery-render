@@ -451,3 +451,76 @@ def test_browser_runs_single_threaded(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[slice] = []
     parallel.for_each_strip(seen.append, 1000)
     assert seen == [slice(0, 1000)]
+
+
+def _long_satin_pattern():  # type: ignore[no-untyped-def]
+    """Satén cuyas puntadas de 14 mm vienen como «corte + salto + puntada cero» (sin dividir)."""
+    import pyembroidery
+
+    p = pyembroidery.EmbPattern()
+    p.add_thread("#ff0000")
+    p.add_stitch_absolute(pyembroidery.STITCH, 0, 0)
+    for i in range(1, 12):
+        x = i * 4  # 0.4 mm entre puntadas
+        y = 140 if i % 2 else 0
+        if i > 3:  # a partir de aquí, las largas se guardan como saltos
+            p.add_command(pyembroidery.TRIM)
+            p.add_stitch_absolute(pyembroidery.JUMP, x, y)
+            p.add_stitch_absolute(pyembroidery.STITCH, x, y)
+        else:
+            p.add_stitch_absolute(pyembroidery.STITCH, x, y)
+    p.add_command(pyembroidery.END)
+    return p
+
+
+def test_long_stitches_saved_as_jumps_are_drawn() -> None:
+    st = extract_stitches(_long_satin_pattern())
+    long = st.lengths > 13.0
+    assert int(long.sum()) >= 10  # las 11 puntadas de 14 mm se dibujan
+    assert float(st.turn[long].mean()) > 0.9  # y forman un satén
+
+
+def _travel_tail_pattern():  # type: ignore[no-untyped-def]
+    """Dos objetos unidos por un traslado: saltos de 7 mm y el último tramo como puntada."""
+    import pyembroidery
+
+    p = pyembroidery.EmbPattern()
+    p.add_thread("#000000")
+    for i in range(12):
+        p.add_stitch_absolute(pyembroidery.STITCH, 0 if i % 2 == 0 else 30, i * 4)
+    p.add_command(pyembroidery.TRIM)
+    p.add_stitch_absolute(pyembroidery.JUMP, 100, 44)
+    p.add_stitch_absolute(pyembroidery.STITCH, 100, 44)
+    p.add_stitch_absolute(pyembroidery.STITCH, 170, 44)  # cola del traslado, alineada con el salto
+    for i in range(12):
+        p.add_stitch_absolute(pyembroidery.STITCH, 170 if i % 2 == 0 else 200, 44 + i * 4)
+    p.add_command(pyembroidery.END)
+    return p
+
+
+def test_jump_tails_hidden_when_rendering_and_shown_when_viewing() -> None:
+    from embroidery_renderer.parser import jump_segments
+
+    pattern = _travel_tail_pattern()
+    view = extract_stitches(pattern, show_travel=True)
+    render = extract_stitches(pattern)
+    tail = (np.abs(view.p0[:, 1] - 4.4) < 0.01) & (np.abs(view.p1[:, 1] - 4.4) < 0.01)
+    tail &= np.abs(view.lengths - 7.0) < 0.05
+    assert tail.sum() == 1
+    assert render.count == view.count - 1
+    assert not any(
+        abs(float(r) - 7.0) < 0.05 for r in render.lengths[np.abs(render.p0[:, 1] - 4.4) < 0.01]
+    )
+    jumps = jump_segments(pattern)
+    assert jumps.shape == (1, 4)
+
+
+def test_cli_boolean_flag(tmp_path: Path, pattern_files: Files) -> None:
+    out = tmp_path / "view.png"
+    assert (
+        cli_main(
+            [str(pattern_files[("satin", ".pes")]), str(out), "--show-travel", "--width", "200"]
+        )
+        == 0
+    )
+    assert out.exists()
