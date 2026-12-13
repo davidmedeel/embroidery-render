@@ -16,3 +16,5 @@ web/index.html
 web/es/
 web/sitemap.xml
 web/robots.txt
+# Lo genera examples/make_demo.py
+examples/flower.pes
