@@ -190,7 +190,7 @@ def normals_from(
 
     if opts.twist_depth != 0.0 and opts.twist_freq != 0.0:
         phase = twist_phase(gb, opts)
-        depth = np.float32(opts.twist_depth)
+        depth: FloatArray | np.float32 = np.float32(opts.twist_depth)
         long_lut = long_stitch_weight(lengths_mm)
         if LONG_TWIST_BOOST > 0.0 and bool(long_lut.any()):
             # Satén largo: la torsión se marca más y el brillo se rompe en trazos.
