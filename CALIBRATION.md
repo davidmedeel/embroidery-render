@@ -273,6 +273,21 @@ ahora queda más suave con el surco atenuado.
 - Revisadas una a una las puntadas que se ocultan de más en 19 diseños de prueba: todas
   conectan dos objetos del mismo color.
 
+## Letras pequeñas (1.5.1)
+
+- **Conectores en THIRD IMPACT IMMINENT.** Tres casos que seguían a la vista:
+  - T→H y A→C: la puntada sale del último pase del satén girando 9–24°, no recta. Ahora una
+    fila tiene que volver hacia atrás (más de 150°) respecto a su anterior o su siguiente.
+  - N→E y N→T: tras el conector hay un remate de 0,2 mm que vuelve atrás, y la puntada parecía
+    la vuelta de una fila. Si la siguiente mide menos de `BRIDGE_LEN_MM[0]`, también la de
+    después tiene que volver atrás.
+  - La coincidencia con filas paralelas baja de 1 a 0,85 mm. Con proporciones a la longitud se
+    ocultaban bordes de tatami (car1 pasaba de 10 a 86 puntadas); con 0,85 mm las nuevas son
+    conectores (revisadas en car1, Jurassic y Evangelion).
+- **Satén estrecho.** Con puntadas de 1–1,5 mm el surco hondo hacía que cada puntada se viera
+  como una espira. Comparado con Wilcom: el surco baja a la mitad por debajo de 1,5 mm y vuelve
+  al valor normal a 3 mm.
+
 ## Decisiones para no sobreajustar
 
 - El optimizador tiende a adelgazar el hilo (0,31–0,35 mm): sube el SSIM, pero los bordes de las

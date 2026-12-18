@@ -54,6 +54,10 @@ SATIN_GROOVE_START = 0.15
 # Fracción del surco del satén que se pierde en un hilo blanco (luminancia lineal 1).
 SATIN_BRIGHT_DAMP = 0.6
 SATIN_END_FADE_MM = 0.6
+# Satén estrecho (letras pequeñas): por debajo de estas longitudes de puntada (mm) el surco se
+# reduce hasta `SHORT_SATIN_DAMP`; si no, cada puntada se lee como una espira de muelle.
+SHORT_SATIN_MM = (1.5, 3.0)
+SHORT_SATIN_DAMP = 0.5
 # Píxeles de salida por mm entre los que aparece el detalle de puntada del satén.
 SATIN_DETAIL_PPM = (6.0, 10.0)
 # Fracción del grano de fibra que se pierde en el satén (lo emborrona en manchas).
@@ -188,6 +192,18 @@ def satin_detail(gb: GBuffer, opts: RenderOptions) -> float:
     ppm = gb.px_per_mm / max(int(opts.supersample), 1)
     t = min(max((ppm - lo) / (hi - lo), 0.0), 1.0)
     return t * t * (3.0 - 2.0 * t)
+
+
+def short_satin_damp(lengths_mm: FloatArray) -> FloatArray:
+    """Factor del surco del satén por puntada (con una entrada extra para el fondo).
+
+    `1 − SHORT_SATIN_DAMP · (1 − smoothstep(L))` entre los extremos de `SHORT_SATIN_MM`: en
+    columnas estrechas el hilo se ve liso, como en los simuladores comerciales.
+    """
+    lo, hi = SHORT_SATIN_MM
+    t = np.clip((lengths_mm.astype(np.float32) - np.float32(lo)) / np.float32(hi - lo), 0.0, 1.0)
+    damp = 1.0 - np.float32(SHORT_SATIN_DAMP) * (1.0 - t * t * (3.0 - 2.0 * t))
+    return np.concatenate([damp, [1.0]]).astype(np.float32)
 
 
 def satin_phase_offset(
@@ -440,6 +456,8 @@ def thread_cavity(
         detail = satin_detail(gb, opts)
         gain = np.float32(SATIN_GROOVE_LOW + (SATIN_GROOVE_GAIN - SATIN_GROOVE_LOW) * detail)
         satin = np.float32(min(opts.groove * gain, SATIN_GROOVE_MAX)) * bright
+        if lengths_mm is not None:
+            satin = satin * short_satin_damp(lengths_mm)[sid]
         k = np.float32(opts.groove * FILL_GROOVE_SCALE) * (1.0 - mean_turn) + satin * mean_turn
         out *= (1.0 - k * ramp) / (1.0 - k * 0.5 * (1.0 - start))
     if opts.twist_groove > 0.0 and opts.twist_freq != 0.0:

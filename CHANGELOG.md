@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-18
+
+### Changed
+
+- Narrow satin (small lettering) is smoother: below 3 mm per stitch the groove between
+  stitches softens, down to half at 1.5 mm, so each stitch no longer reads as a coil. Wide
+  satin columns are unchanged.
+
+### Fixed
+
+- More connectors hidden in small satin lettering:
+  - a connector followed by a tiny tie-in stitch that doubles back no longer counts as the turn
+    of a satin row;
+  - a connector that leaves a satin turning slightly (not straight on) is no longer taken for
+    one of its rows: a row must double back on its neighbours;
+  - matching a connector with parallel satin rows is stricter (ends within 0.85 mm, was 1 mm).
+
 ## [1.5.0] - 2026-12-18
 
 ### Changed

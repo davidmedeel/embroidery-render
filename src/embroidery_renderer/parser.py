@@ -95,7 +95,9 @@ BRIDGE_MIN_BARE_FRAC = 0.25
 BRIDGE_END_STITCHES = 2
 BRIDGE_WINDOW = 400
 BRIDGE_COLLINEAR_DEG = 20.0
-BRIDGE_MATCH_MM = 1.0
+# Giro a partir del cual una puntada vuelve hacia atrás, como las filas de un satén.
+BRIDGE_REVERSE_DEG = 150.0
+BRIDGE_MATCH_MM = 0.85
 BRIDGE_ROW_MM = 0.5
 BRIDGE_PARALLEL_COS = math.cos(math.radians(25.0))
 
@@ -598,7 +600,11 @@ def _bridges(
     # Descarte rápido de satenes, rellenos y vueltas de fila (ver `_in_pattern`).
     k = np.arange(2, n - 2)
     nxt = cont[k] & cont[k + 1]
-    regular = nxt & (_turn_deg(d[k - 1], d[k + 1]) > 150.0)
+    # Vuelta de una fila: la anterior y la siguiente van en sentido opuesto. Si la siguiente es
+    # diminuta (menos de `BRIDGE_LEN_MM[0]`), la fila sigue tras ella también hacia atrás.
+    k2 = np.minimum(k + 2, n - 1)
+    rows = (length[k + 1] >= lo_len) | (_turn_deg(d[k], d[k2]) > 150.0)
+    regular = nxt & rows & (_turn_deg(d[k - 1], d[k + 1]) > 150.0)
     zigzag = _zigzag(k, d, cont)
     for o in (k - 2, k + 2):
         t = _turn_deg(d[k], d[o])
@@ -662,19 +668,24 @@ def _bridges(
 def _zigzag(
     k: NDArray[np.int64], d: NDArray[np.float64], cont: NDArray[np.bool_]
 ) -> NDArray[np.bool_]:
-    """Las puntadas `k` siguen el vaivén de una fila: no continúan en línea recta (menos de
-    `BRIDGE_COLLINEAR_DEG`) la anterior ni la siguiente.
+    """Las puntadas `k` siguen el vaivén de una fila: la anterior o la siguiente vuelve hacia
+    atrás (giro de más de `BRIDGE_REVERSE_DEG`) y ninguna de las dos sigue en línea recta (menos
+    de `BRIDGE_COLLINEAR_DEG`).
 
     En un satén o un relleno en zigzag cada puntada vuelve hacia atrás. La que sale del último
-    pase siguiendo recta hasta el objeto siguiente ya no es del satén, aunque sea paralela y
-    de longitud parecida a sus filas.
+    pase hacia el objeto siguiente (recta o girando poco) ya no es del satén, aunque sea
+    paralela y de longitud parecida a sus filas.
     """
     n = d.shape[0]
     prev = np.clip(k - 1, 0, n - 1)
     nxt = np.clip(k + 1, 0, n - 1)
-    straight_in = cont[k] & (k > 0) & (_turn_deg(d[prev], d[k]) < BRIDGE_COLLINEAR_DEG)
-    straight_out = cont[nxt] & (k < n - 1) & (_turn_deg(d[k], d[nxt]) < BRIDGE_COLLINEAR_DEG)
-    return np.asarray(~(straight_in | straight_out))
+    has_in = cont[k] & (k > 0)
+    has_out = cont[nxt] & (k < n - 1)
+    t_in = _turn_deg(d[prev], d[k])
+    t_out = _turn_deg(d[k], d[nxt])
+    straight = (has_in & (t_in < BRIDGE_COLLINEAR_DEG)) | (has_out & (t_out < BRIDGE_COLLINEAR_DEG))
+    reverse = (has_in & (t_in > BRIDGE_REVERSE_DEG)) | (has_out & (t_out > BRIDGE_REVERSE_DEG))
+    return np.asarray(reverse & ~straight)
 
 
 def _end_inside(
@@ -710,8 +721,15 @@ def _in_pattern(
     def turn(i: int, k: int) -> float:
         return float(_turn_deg(d[i : i + 1], d[k : k + 1])[0])
 
-    # Vuelta de una fila: la anterior y la siguiente van en sentido opuesto.
-    if 0 < c < n - 1 and cont[c] and cont[c + 1] and turn(c - 1, c + 1) > 150.0:
+    # Vuelta de una fila: la anterior y la siguiente van en sentido opuesto. Si la siguiente es
+    # diminuta (como el remate que sigue a un conector), la fila sigue tras ella hacia atrás.
+    if (
+        0 < c < n - 2
+        and cont[c]
+        and cont[c + 1]
+        and (length[c + 1] >= BRIDGE_LEN_MM[0] or turn(c, c + 2) > 150.0)
+        and turn(c - 1, c + 1) > 150.0
+    ):
         return True
     zigzag = bool(_zigzag(np.asarray([c], np.int64), d, cont)[0]) if 0 < c < n - 1 else True
     for o in (c - 2, c + 2):

@@ -745,3 +745,13 @@ def test_satin_texture_is_softer_on_light_threads() -> None:
     red = shading.thread_cavity(gb, opts, satin, st.lengths)
     # Las hendiduras del satén se ven mucho más en un hilo blanco: allí se suavizan.
     assert float(white[inside].std()) < 0.7 * float(red[inside].std())
+
+
+def test_short_satin_groove_is_softened() -> None:
+    from embroidery_renderer.shading import SHORT_SATIN_DAMP, short_satin_damp
+
+    damp = short_satin_damp(np.asarray([1.0, 2.25, 4.0], np.float32))
+    assert damp.shape == (4,)
+    assert damp[0] == pytest.approx(1.0 - SHORT_SATIN_DAMP)
+    assert damp[0] < damp[1] < damp[2] == pytest.approx(1.0)
+    assert damp[3] == 1.0
