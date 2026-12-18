@@ -320,7 +320,7 @@ def test_twist_grooves_are_softer_on_satin() -> None:
     inside = gb.stitch_id >= 0
     straight = shading.thread_cavity(gb, opts, np.zeros_like(st.turn))
     satin = shading.thread_cavity(gb, opts, np.ones_like(st.turn))
-    assert float(satin[inside].std()) < 0.5 * float(straight[inside].std())
+    assert float(satin[inside].std()) < 0.85 * float(straight[inside].std())
 
 
 def test_highlight_shoulder_keeps_gradient_below_white() -> None:
@@ -550,6 +550,57 @@ def test_connectors_hidden_when_rendering_and_shown_when_viewing() -> None:
     assert int((render.lengths > 15.0).sum()) == int((view.lengths > 15.0).sum())
 
 
+def test_long_connector_with_lead_stitch_and_later_fill_is_hidden() -> None:
+    """Conexión larga entre dos pespuntes con una puntada de entrada entre el remate y la
+    conexión, y que después cruza un relleno de otro color."""
+    import pyembroidery
+
+    p = pyembroidery.EmbPattern()
+    p.add_thread("#2090e0")
+    path = [0, 10, 20, 30, 20, 30, 40]  # pespunte, remate y puntada de salida
+    path += [140, 150, 160, 150, 160, 170, 180, 190]  # conexión de 10 mm, entrada y remate
+    for y in path:
+        p.add_stitch_absolute(pyembroidery.STITCH, 0, y)
+    p.add_command(pyembroidery.COLOR_CHANGE)
+    p.add_thread("#e03030")
+    for i, y in enumerate(range(50, 132, 4)):  # relleno que tapa la conexión
+        p.add_stitch_absolute(pyembroidery.STITCH, -50 if i % 2 == 0 else 50, y)
+    p.add_command(pyembroidery.END)
+    view = extract_stitches(p, show_travel=True)
+    render = extract_stitches(p)
+    assert int((np.abs(view.lengths - 10.0) < 0.001).sum()) == 1
+    assert int((np.abs(render.lengths - 10.0) < 0.001).sum()) == 0
+    # El relleno sigue entero.
+    assert int((render.lengths > 9.9).sum()) == int((view.lengths > 9.9).sum()) - 1
+
+
+def test_short_bridge_between_satin_columns_is_hidden() -> None:
+    """Puntada corta que salta de una columna de satén a la siguiente, del mismo color."""
+    import pyembroidery
+
+    p = pyembroidery.EmbPattern()
+    p.add_thread("#d03030")
+    for i in range(11):  # columna A: satén de 3 mm, 0,3 mm entre puntadas
+        p.add_stitch_absolute(pyembroidery.STITCH, i * 3, 0 if i % 2 == 0 else 30)
+    p.add_stitch_absolute(pyembroidery.STITCH, 30, 27)  # remate
+    p.add_stitch_absolute(pyembroidery.STITCH, 30, 30)
+    p.add_stitch_absolute(pyembroidery.STITCH, 45, 30)  # puente de 1,5 mm sobre la tela
+    p.add_stitch_absolute(pyembroidery.STITCH, 47, 28)  # remate en triángulo
+    p.add_stitch_absolute(pyembroidery.STITCH, 46, 26)
+    p.add_stitch_absolute(pyembroidery.STITCH, 45, 30)
+    for i in range(11):  # columna B
+        p.add_stitch_absolute(pyembroidery.STITCH, 45 + i * 3, 0 if i % 2 == 0 else 30)
+    p.add_command(pyembroidery.END)
+    view = extract_stitches(p, show_travel=True)
+    render = extract_stitches(p)
+    bridge = (np.abs(view.lengths - 1.5) < 0.01) & (np.abs(view.p0[:, 1] - 3.0) < 0.01)
+    assert int(bridge.sum()) == 1
+    assert render.count == view.count - 1
+    assert not bool(
+        ((np.abs(render.lengths - 1.5) < 0.01) & (np.abs(render.p0[:, 1] - 3.0) < 0.01)).any()
+    )
+
+
 def test_cli_boolean_flag(tmp_path: Path, pattern_files: Files) -> None:
     out = tmp_path / "view.png"
     assert (
@@ -627,3 +678,23 @@ def test_cli_writes_video(pattern_files: Files, tmp_path: Path) -> None:
     assert cli_main(args) == 0
     assert out.stat().st_size > 1000
     assert cli_main([*args[:2], "--speed", "30"]) == 2
+
+
+def test_satin_stitches_read_as_separate_threads() -> None:
+    from conftest import satin_column
+
+    from embroidery_renderer import shading
+
+    st = extract_stitches(satin_column())
+    opts = RenderOptions(**FAST, groove=0.3, twist_groove=0.0)
+    tr = geo.compute_transform(st.bounds, opts)
+    gb = geo.rasterize(st, tr, opts)
+    inside = gb.stitch_id >= 0
+    straight = shading.thread_cavity(gb, opts, np.zeros_like(st.turn))
+    satin = shading.thread_cavity(gb, opts, np.ones_like(st.turn))
+    # El surco del satén marca cada puntada más que el del relleno.
+    assert float(satin[inside].std()) > 1.5 * float(straight[inside].std())
+    # El desfase de torsión depende sólo del satén: en el relleno es cero.
+    order = np.arange(st.count, dtype=np.int32)
+    assert not shading.satin_phase_offset(gb, order, np.zeros_like(st.turn), opts).any()
+    assert shading.satin_phase_offset(gb, order, np.ones_like(st.turn), opts)[inside].std() > 0.5

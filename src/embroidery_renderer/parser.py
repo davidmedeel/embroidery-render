@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -10,6 +11,7 @@ from typing import Any
 import numpy as np
 import pyembroidery
 from numpy.typing import NDArray
+from scipy.spatial import cKDTree
 
 from .colorspace import srgb_to_linear
 from .config import DEFAULT_AUTO_TRIM_MM, EmbroideryError, parse_hex_color
@@ -64,7 +66,38 @@ CONNECTOR_NEAR_MM = 0.45
 # Una conexión no está tapada por puntadas posteriores ni rodeada de puntadas paralelas de su
 # color (como lo está una puntada de relleno) en más de esta fracción de su recorrido.
 CONNECTOR_MAX_COVER = 0.5
+# Entre el remate y la conexión puede haber hasta este número de puntadas cortas de entrada o
+# salida (de menos de `CONNECTOR_GAP_MM`).
+CONNECTOR_TIE_GAP = 2
+CONNECTOR_GAP_MM = 1.3
+# Conexión «claramente larga» (ver `_connectors`): al menos esto y 2·CONNECTOR_RATIO veces
+# sus vecinas.
+CONNECTOR_GAP_MIN_MM = 4.0
 CONNECTOR_MAX_PARALLEL = 0.6
+# Una puntada tapa un punto si pasa a menos de `CONNECTOR_COVER_MM` (medio grosor de hilo) y
+# al menos a `CONNECTOR_COVER_INSET_MM` de sus extremos.
+CONNECTOR_COVER_MM = 0.25
+CONNECTOR_COVER_INSET_MM = 0.2
+
+# --- Puentes cortos entre objetos del mismo color (ver `_bridges`) ------------
+BRIDGE_LEN_MM = (0.5, 4.0)
+BRIDGE_STEP_MM = 0.1
+# Las demás puntadas se buscan con muestras más espaciadas (se miden luego sobre el segmento).
+BRIDGE_TREE_STEP_MM = 0.2
+# Un punto queda al aire si ninguna otra puntada de su color (salvo las vecinas) pasa a menos
+# de `CONNECTOR_COVER_MM` de él; las muestras se buscan en este radio.
+BRIDGE_SEARCH_MM = 0.35
+BRIDGE_END_SKIP_MM = 0.1
+BRIDGE_MIN_BARE_MM = 0.3
+BRIDGE_MIN_BARE_FRAC = 0.25
+# Cada extremo cae dentro de un objeto: al menos este número de puntadas, bordadas antes (el
+# objeto que acaba) o después (el que empieza), pasan a menos de `BRIDGE_SEARCH_MM`.
+BRIDGE_END_STITCHES = 2
+BRIDGE_WINDOW = 400
+BRIDGE_COLLINEAR_DEG = 20.0
+BRIDGE_MATCH_MM = 1.0
+BRIDGE_ROW_MM = 0.5
+BRIDGE_PARALLEL_COS = math.cos(math.radians(25.0))
 
 # Giro asignado a un extremo de puntada sin puntada contigua (ver `_turn_factors`).
 FREE_END_TURN = 1.0
@@ -368,7 +401,8 @@ def _connectors(
     * mide al menos `CONNECTOR_MIN_MM` y `CONNECTOR_RATIO` veces cada puntada vecina;
     * une dos remates (el hilo va y vuelve por el mismo camino al acabar un objeto y al
       empezar el siguiente), o un remate y un giro brusco en cada extremo;
-    * no queda tapada por puntadas posteriores, y no tiene al lado puntadas de su color
+    * no queda tapada por puntadas posteriores (si es muy larga, solo cuentan las de su
+      color), y no tiene al lado puntadas de su color
       paralelas y de longitud parecida, como sí las tiene una puntada de relleno o de satén.
     """
     n = idx.size
@@ -377,6 +411,11 @@ def _connectors(
         return hide
     d = p1 - p0
     length = np.hypot(d[:, 0], d[:, 1])
+    neighbour = np.maximum(np.r_[0.0, length[:-1]], np.r_[length[1:], 0.0])
+    # Conexión claramente larga: se admite un remate algo separado y se ignora que otro color
+    # la tape después. Las cortas siguen las reglas estrictas (en rellenos en zigzag hay
+    # idas y vueltas cortas por todas partes).
+    clear_all = (length >= CONNECTOR_GAP_MIN_MM) & (length >= 2.0 * CONNECTOR_RATIO * neighbour)
     cont = np.r_[False, idx[1:] == idx[:-1] + 1]
     k = np.arange(2, n - 2)
     near = np.maximum(length[k - 1], length[k + 1])
@@ -390,8 +429,33 @@ def _connectors(
         back = np.hypot(*(d[a] + d[b]).T) < CONNECTOR_RETRACE_MM
         return (_turn_deg(d[a], d[b]) > CONNECTOR_TIE_TURN_DEG) & back
 
-    tie_off = cont[k - 1] & retrace(k - 2, k - 1)
-    tie_in = cont[k + 2] & retrace(k + 1, k + 2)
+    def tie(side: int) -> NDArray[np.bool_]:
+        """Remate antes (`side = -1`) o después (`+1`) de cada candidata, quizá separado
+        de ella por hasta `CONNECTOR_TIE_GAP` puntadas cortas."""
+        found = np.zeros(k.size, bool)
+        chain = np.ones(k.size, bool)  # puntadas contiguas y cortas hasta el remate
+        clear = clear_all[k]
+        for gap in range(CONNECTOR_TIE_GAP + 1):
+            if side < 0:
+                a, b = k - 2 - gap, k - 1 - gap
+                inside = a >= 0
+                link = cont[np.clip(b, 0, n - 1)] & cont[np.clip(b + 1, 0, n - 1)]
+            else:
+                a, b = k + 1 + gap, k + 2 + gap
+                inside = b < n
+                link = cont[np.clip(a, 0, n - 1)] & cont[np.clip(b, 0, n - 1)]
+            chain &= inside & link
+            if not chain.any():
+                break
+            ai, bi = np.clip(a, 0, n - 1), np.clip(b, 0, n - 1)
+            found |= chain & retrace(ai, bi)
+            # La siguiente vuelta salta una puntada más, que debe ser corta.
+            step = b if side < 0 else a
+            chain &= clear & (length[np.clip(step, 0, n - 1)] < CONNECTOR_GAP_MM)
+        return found
+
+    tie_off = tie(-1)
+    tie_in = tie(+1)
     lo, hi = CONNECTOR_SHARP_DEG
     t_in, t_out = _turn_deg(d[k - 1], d[k]), _turn_deg(d[k], d[k + 1])
     sharp = (t_in > lo) & (t_in < hi) & (t_out > lo) & (t_out < hi)
@@ -414,7 +478,8 @@ def _connectors(
             & (hi_xy[:, 1] >= pts[:, 1].min())
             & (lo_xy[:, 1] <= pts[:, 1].max())
         )
-        box[max(c - 3, 0) : c + 4] = False  # la propia puntada y sus remates
+        span = 3 + (CONNECTOR_TIE_GAP if clear_all[c] else 0)
+        box[max(c - span, 0) : c + span + 1] = False  # la propia puntada y sus remates
         cand = np.nonzero(box)[0]
         if cand.size == 0:
             hide[c] = True
@@ -422,10 +487,20 @@ def _connectors(
         # Distancia de cada muestra a cada puntada cercana.
         a, ab = p0[cand], d[cand]
         ab2 = np.maximum((ab**2).sum(axis=1), 1e-12)
-        u = np.clip(((pts[:, None, :] - a) * ab).sum(axis=2) / ab2, 0.0, 1.0)
+        u_free = ((pts[:, None, :] - a) * ab).sum(axis=2) / ab2
+        u = np.clip(u_free, 0.0, 1.0)
         dist = np.hypot(*(pts[:, None, :] - (a + u[..., None] * ab)).transpose(2, 0, 1))
         close = dist < CONNECTOR_NEAR_MM
-        later = close & (cand > c)
+        # Tapar es pasar por encima: una puntada que acaba en la conexión, como las de un satén
+        # que la tiene a lo largo de su borde, no la tapa.
+        margin = CONNECTOR_COVER_INSET_MM / np.sqrt(ab2)
+        over = (dist < CONNECTOR_COVER_MM) & (u_free >= margin) & (u_free <= 1.0 - margin)
+        # En una conexión larga solo cuenta lo que tapa su propio color (como el refuerzo, que
+        # lo cubre su objeto): si luego la cruza otro color, sigue siendo una conexión.
+        covers = cand > c
+        if clear_all[c]:
+            covers &= block[cand] == block[c]
+        later = over & covers
         turn = _turn_deg(np.broadcast_to(d[c], ab.shape), ab)
         # Vecinas como las de un relleno: paralelas y de longitud parecida.
         parallel = ((turn < 25.0) | (turn > 155.0)) & (length[cand] >= 0.5 * length[c])
@@ -436,6 +511,205 @@ def _connectors(
         ):
             hide[c] = True
     return hide
+
+
+def _bridge_samples(
+    p0: NDArray[np.float64],
+    p1: NDArray[np.float64],
+    ids: NDArray[np.int64],
+    step: float = BRIDGE_STEP_MM,
+) -> tuple[NDArray[np.float64], NDArray[np.int64], NDArray[np.float64]]:
+    """Puntos cada `step` mm a lo largo de las puntadas `ids`, con su puntada y la distancia
+    al inicio."""
+    d = p1[ids] - p0[ids]
+    length = np.hypot(d[:, 0], d[:, 1])
+    count = np.maximum(np.ceil(length / step).astype(np.int64), 1) + 1
+    rep = np.repeat(np.arange(ids.size), count)
+    first = np.cumsum(count) - count
+    t = (np.arange(rep.size) - first[rep]) / (count[rep] - 1)
+    return p0[ids][rep] + d[rep] * t[:, None], ids[rep], t * length[rep]
+
+
+def _near_stitches(
+    p0: NDArray[np.float64],
+    p1: NDArray[np.float64],
+    ids: NDArray[np.int64],
+    cand: NDArray[np.int64],
+    cell: float = 2.0,
+) -> NDArray[np.int64]:
+    """Las puntadas de `ids` que pasan cerca (a menos de una celda) de alguna de `cand`."""
+    origin = np.minimum(p0[ids].min(axis=0), p1[ids].min(axis=0)) - cell
+
+    def cells(sel: NDArray[np.int64]) -> tuple[NDArray[np.int64], NDArray[np.int64]]:
+        # Puntos cada media celda a lo largo de cada puntada, en celdas de la rejilla.
+        d = p1[sel] - p0[sel]
+        count = np.ceil(np.hypot(d[:, 0], d[:, 1]) / (0.5 * cell)).astype(np.int64) + 1
+        rep = np.repeat(np.arange(sel.size), count)
+        first = np.cumsum(count) - count
+        t = (np.arange(rep.size) - first[rep]) / np.maximum(count[rep] - 1, 1)
+        xy = ((p0[sel][rep] + d[rep] * t[:, None] - origin) / cell).astype(np.int64)
+        return xy, rep
+
+    xy, _ = cells(cand)
+    shape = np.maximum(
+        ((np.maximum(p0[ids].max(axis=0), p1[ids].max(axis=0)) - origin) / cell).astype(np.int64)
+        + 3,
+        1,
+    )
+    mark = np.zeros((int(shape[0]), int(shape[1])), bool)
+    for dx in (-1, 0, 1):
+        for dy in (-1, 0, 1):
+            mark[
+                np.clip(xy[:, 0] + dx, 0, shape[0] - 1), np.clip(xy[:, 1] + dy, 0, shape[1] - 1)
+            ] = True
+    xy, rep = cells(ids)
+    hit = mark[np.clip(xy[:, 0], 0, shape[0] - 1), np.clip(xy[:, 1], 0, shape[1] - 1)]
+    return ids[np.unique(rep[hit])]
+
+
+def _bridges(
+    p0: NDArray[np.float64],
+    p1: NDArray[np.float64],
+    idx: NDArray[np.int64],
+    block: NDArray[np.int64],
+    hidden: NDArray[np.bool_],
+) -> NDArray[np.bool_]:
+    """Puntadas cortas que saltan de un objeto al siguiente del mismo color sin corte.
+
+    Son la parte a la vista de un conector de pespunte: salen del borde del objeto que acaba y
+    entran en el que empieza (que luego las tapa), cruzando un hueco sin hilo de su color. Una
+    puntada es un puente si:
+
+    * mide entre `BRIDGE_LEN_MM`, y al menos `BRIDGE_MIN_BARE_MM` (y `BRIDGE_MIN_BARE_FRAC`) de
+      ella no queda bajo ninguna otra puntada de su color salvo sus vecinas;
+    * su inicio está dentro de lo bordado justo antes y su final dentro de lo bordado justo
+      después (un pespunte de detalle no cae dentro de objetos por los dos lados);
+    * no es la vuelta de una fila (zigzag, relleno) ni parte de un satén partido: no hay junto a
+      ella una puntada paralela con los dos extremos cerca de los suyos.
+    """
+    n = idx.size
+    out = np.zeros(n, bool)
+    if n < 5:
+        return out
+    d = p1 - p0
+    length = np.hypot(d[:, 0], d[:, 1])
+    cont = np.r_[False, idx[1:] == idx[:-1] + 1]
+    lo_len, hi_len = BRIDGE_LEN_MM
+    # Descarte rápido de satenes, rellenos y vueltas de fila (ver `_in_pattern`).
+    k = np.arange(2, n - 2)
+    nxt = cont[k] & cont[k + 1]
+    regular = nxt & (_turn_deg(d[k - 1], d[k + 1]) > 150.0)
+    for o in (k - 2, k + 2):
+        t = _turn_deg(d[k], d[o])
+        ratio = length[o] / np.maximum(length[k], 1e-9)
+        regular |= (
+            (block[o] == block[k]) & ((t < 25.0) | (t > 155.0)) & (ratio > 0.67) & (ratio < 1.5)
+        )
+    maybe = np.zeros(n, bool)
+    maybe[k] = ~regular & cont[k] & (length[k] >= lo_len) & (length[k] <= hi_len)
+    for b in np.unique(block):
+        ids = np.nonzero((block == b) & ~hidden)[0]
+        cand = ids[maybe[ids]]
+        if cand.size == 0 or ids.size < 5:
+            continue
+        near = _near_stitches(p0, p1, ids, cand)
+        pts, sid, _ = _bridge_samples(p0, p1, near, BRIDGE_TREE_STEP_MM)
+        tree = cKDTree(pts)
+        # Primero lo barato: cada extremo dentro de un objeto (antes / después).
+        cand = cand[
+            _end_inside(tree, sid, p1[cand], cand, +1) & _end_inside(tree, sid, p0[cand], cand, -1)
+        ]
+        if cand.size == 0:
+            continue
+        q, own, along = _bridge_samples(p0, p1, cand)
+        inner = (along > BRIDGE_END_SKIP_MM) & (along < length[own] - BRIDGE_END_SKIP_MM)
+        q, own = q[inner], own[inner]
+        if own.size == 0:
+            continue
+        # ¿Pasa otra puntada de su color por encima de cada muestra?
+        reach = BRIDGE_ROW_MM + 0.5 * BRIDGE_TREE_STEP_MM
+        dist, nb = tree.query(q, k=48, distance_upper_bound=reach)
+        ok = np.isfinite(dist)
+        j = np.where(ok, sid[np.minimum(nb, sid.size - 1)], 0)
+        ok &= np.abs(j - own[:, None]) > 1
+        a, ab = p0[j], d[j]
+        ab2 = np.maximum((ab**2).sum(axis=-1), 1e-12)
+        rel = q[:, None, :] - a
+        u = (rel * ab).sum(axis=-1) / ab2
+        perp = np.abs(rel[..., 0] * ab[..., 1] - rel[..., 1] * ab[..., 0]) / np.sqrt(ab2)
+        # Una puntada paralela (fila vecina de un relleno o un satén) cubre hasta `BRIDGE_ROW_MM`.
+        cross = np.abs((d[own][:, None, :] * ab).sum(axis=-1))
+        cos = cross / np.maximum(length[own][:, None] * np.sqrt(ab2), 1e-12)
+        limit = np.where(cos > BRIDGE_PARALLEL_COS, BRIDGE_ROW_MM, CONNECTOR_COVER_MM)
+        bare = ~(ok & (u >= 0.0) & (u <= 1.0) & (perp < limit)).any(axis=1)
+        stitch, inv = np.unique(own, return_inverse=True)
+        n_bare = np.bincount(inv, bare)
+        frac = n_bare / np.bincount(inv)
+        gap = stitch[
+            (n_bare * BRIDGE_STEP_MM >= BRIDGE_MIN_BARE_MM) & (frac >= BRIDGE_MIN_BARE_FRAC)
+        ]
+        for c in gap:
+            if not _in_pattern(c, p0, p1, d, length, cont, block):
+                out[c] = True
+    return out
+
+
+def _end_inside(
+    tree: cKDTree,
+    sid: NDArray[np.int64],
+    point: NDArray[np.float64],
+    cand: NDArray[np.int64],
+    side: int,
+) -> NDArray[np.bool_]:
+    """Al menos `BRIDGE_END_STITCHES` puntadas distintas, bordadas después (`side = +1`) o
+    antes (`-1`) de cada candidata y a menos de `BRIDGE_WINDOW` de ella, pasan cerca del punto."""
+    dist, nb = tree.query(point, k=24, distance_upper_bound=BRIDGE_SEARCH_MM)
+    j = np.where(np.isfinite(dist), sid[np.minimum(nb, sid.size - 1)], -1)
+    gap = (j - cand[:, None]) * side
+    j = np.where((gap > 1) & (gap <= BRIDGE_WINDOW) & (j >= 0), j, -1)
+    j.sort(axis=1)
+    distinct = (j >= 0) & np.r_["1", np.ones((j.shape[0], 1), bool), j[:, 1:] != j[:, :-1]]
+    return np.asarray(distinct.sum(axis=1) >= BRIDGE_END_STITCHES)
+
+
+def _in_pattern(
+    c: int,
+    p0: NDArray[np.float64],
+    p1: NDArray[np.float64],
+    d: NDArray[np.float64],
+    length: NDArray[np.float64],
+    cont: NDArray[np.bool_],
+    block: NDArray[np.int64],
+) -> bool:
+    """La puntada `c` forma parte de un satén, un relleno o un zigzag."""
+    n = length.size
+
+    def turn(i: int, k: int) -> float:
+        return float(_turn_deg(d[i : i + 1], d[k : k + 1])[0])
+
+    # Vuelta de una fila: la anterior y la siguiente van en sentido opuesto.
+    if 0 < c < n - 1 and cont[c] and cont[c + 1] and turn(c - 1, c + 1) > 150.0:
+        return True
+    for o in (c - 2, c + 2):
+        if 0 <= o < n and block[o] == block[c]:
+            t = turn(c, o)
+            if (t < 25.0 or t > 155.0) and 0.67 < length[o] / length[c] < 1.5:
+                return True
+    # Satén partido en tramos rectos: la línea que forma con sus vecinas alineadas tiene al lado
+    # una puntada con los dos extremos cerca de los suyos.
+    lo = hi = c
+    while c - lo < 3 and lo > 0 and cont[lo] and turn(lo - 1, lo) < BRIDGE_COLLINEAR_DEG:
+        lo -= 1
+    while hi - c < 3 and hi + 1 < n and cont[hi + 1] and turn(hi, hi + 1) < BRIDGE_COLLINEAR_DEG:
+        hi += 1
+    first, last = p0[lo], p1[hi]
+    for o in (lo - 3, lo - 2, lo - 1, hi + 1, hi + 2, hi + 3):
+        if 0 <= o < n and block[o] == block[c]:
+            same = max(np.hypot(*(p0[o] - first)), np.hypot(*(p1[o] - last)))
+            flipped = max(np.hypot(*(p0[o] - last)), np.hypot(*(p1[o] - first)))
+            if min(same, flipped) < BRIDGE_MATCH_MM:
+                return True
+    return False
 
 
 def _travel_mask(
@@ -545,6 +819,7 @@ def extract_stitches(
     if idx.size and not show_travel:
         travel = _travel_mask(idx, p0, p1, auto_trim_mm) | _jump_tails(cmd, xy, idx)
         travel |= _connectors(p0, p1, idx, block[idx])
+        travel |= _bridges(p0, p1, idx, block[idx], travel)
         idx, p0, p1 = idx[~travel], p0[~travel], p1[~travel]
     if idx.size == 0:
         raise EmbroideryError("El diseño no tiene puntadas visibles (solo saltos o cortes).")

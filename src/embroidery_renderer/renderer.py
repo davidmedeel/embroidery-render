@@ -170,7 +170,7 @@ def shade_gbuffer(
     cast = lighting_fx.drop_shadow(gb, light, options)
     t = lap("sombras", t)
 
-    variation = shading.thread_variation(gb, stitches.order, options)
+    variation = shading.thread_variation(gb, stitches.order, options, stitches.turn)
     rgb = np.empty(gb.shape + (3,), np.float32)
     keep_debug = bool(options.debug_buffers)
     normals = np.empty(gb.shape + (3,), np.float32) if keep_debug else None
@@ -180,7 +180,8 @@ def shade_gbuffer(
     def shade(sl: slice) -> None:
         """Normales e iluminación de una franja de filas (píxel a píxel)."""
         part = gb.rows(sl)
-        n = shading.normals_from(part, lengths, (grad[0][sl], grad[1][sl]), options)
+        offset = shading.satin_phase_offset(part, stitches.order, stitches.turn, options)
+        n = shading.normals_from(part, lengths, (grad[0][sl], grad[1][sl]), options, offset)
         d = shading.wrapped_diffuse(n, light, options.wrap)
         primary, secondary = shading.kajiya_kay(n, part.tangent, half, options)
         lit, s_rgb = shading.compose_lighting(
@@ -188,7 +189,7 @@ def shade_gbuffer(
         )
         # La variación de fibra modula toda la luz reflejada (cuerpo y brillo): así
         # también se aprecia en hilos oscuros, donde casi todo es especular.
-        cavity = shading.thread_cavity(part, options, stitches.turn, lengths)
+        cavity = shading.thread_cavity(part, options, stitches.turn, lengths, offset)
         cavity *= variation[sl]
         lit *= cavity[..., None]
         shading.highlight_shoulder(lit, options.highlight_shoulder)

@@ -42,9 +42,23 @@ GRAIN_BLUR_PX = 0.6
 GROOVE_START = 0.35
 # Exponente de la estría de torsión: cuanto mayor, más fina la línea.
 TWIST_GROOVE_POWER = 4.0
-# Fracción del surco y de la estría que se pierde en puntadas de satén (giro = 1).
-SATIN_GROOVE_DAMP = 0.75
-SATIN_TWIST_DAMP = 0.85
+# Fracción de la estría de torsión que se pierde en puntadas de satén (giro = 1).
+SATIN_TWIST_DAMP = 0.3
+# Surco del satén: `groove · SATIN_GROOVE_GAIN` (como mucho `SATIN_GROOVE_MAX`), con la rampa
+# desde esta fracción de la media anchura visible.
+SATIN_GROOVE_GAIN = 3.0
+# Ganancia del surco del satén a baja resolución (ver `satin_detail`).
+SATIN_GROOVE_LOW = 0.25
+SATIN_GROOVE_MAX = 0.92
+SATIN_GROOVE_START = 0.15
+SATIN_END_FADE_MM = 0.6
+# Píxeles de salida por mm entre los que aparece el detalle de puntada del satén.
+SATIN_DETAIL_PPM = (6.0, 10.0)
+# Fracción del grano de fibra que se pierde en el satén (lo emborrona en manchas).
+SATIN_GRAIN_DAMP = 0.7
+# Desfase aleatorio de la torsión de cada puntada de satén, en fracciones de π (ver
+# `satin_phase_offset`).
+SATIN_PHASE_SCATTER = 1.0
 # En rellenos (el hilo sigue recto) el surco entre filas se queda en esta fracción.
 FILL_GROOVE_SCALE = 0.7
 # En el satén largo la inclinación de la torsión se multiplica por 1 + esto.
@@ -53,7 +67,6 @@ LONG_TWIST_BOOST = 4.0
 NEEDLE_REACH_MM = 0.22
 # Valores medios del surco (s uniforme en [0, 1]) y de la estría (fase uniforme). Se
 # divide por `1 − k · media` para redistribuir la luz sin oscurecer el hilo.
-GROOVE_MEAN = 0.5 * (1.0 - GROOVE_START)
 TWIST_GROOVE_MEAN = math.comb(8, 4) / 4.0**4
 
 
@@ -131,7 +144,7 @@ def relief_gradient(gb: GBuffer, opts: RenderOptions) -> tuple[FloatArray, Float
     return gx, gy
 
 
-def twist_phase(gb: GBuffer, opts: RenderOptions) -> FloatArray:
+def twist_phase(gb: GBuffer, opts: RenderOptions, offset: FloatArray | None = None) -> FloatArray:
     """Fase de la torsión, en coordenadas del bordado: `2π·f·(p·t + (p·b)·tan α)`.
 
     `p` es la posición del píxel en mm, `t` la dirección del hilo y `b` su perpendicular.
@@ -140,6 +153,9 @@ def twist_phase(gb: GBuffer, opts: RenderOptions) -> FloatArray:
     vecinas quedan alineadas y forman diagonales continuas sobre el relleno, como en
     los simuladores comerciales; con la fase medida desde el inicio de cada puntada
     quedaban desfasadas y la fila se leía como una raya lisa.
+
+    `offset` (de `satin_phase_offset`) desfasa cada puntada de satén: en el satén cada hilo
+    muestra su propio trazo de torsión, sin bandas diagonales que crucen la columna.
     """
     rows, cols = gb.height.shape
     inv = np.float32(1.0 / gb.px_per_mm)
@@ -154,9 +170,38 @@ def twist_phase(gb: GBuffer, opts: RenderOptions) -> FloatArray:
     along = x * tx + y * ty
     across = y * tx - x * ty
     tan_a = np.float32(math.tan(math.radians(opts.twist_angle)))
-    return ((along + across * tan_a) * np.float32(2.0 * math.pi * opts.twist_freq)).astype(
-        np.float32
-    )
+    phase = (along + across * tan_a) * np.float32(2.0 * math.pi * opts.twist_freq)
+    if offset is not None:
+        phase += offset
+    return phase.astype(np.float32)
+
+
+def satin_detail(gb: GBuffer, opts: RenderOptions) -> float:
+    """0–1: cuánto detalle de puntada admite la resolución de salida (px/mm sin supersample).
+
+    Sube con smoothstep entre los extremos de `SATIN_DETAIL_PPM`; por debajo, cada puntada de
+    satén ocupa tan pocos píxeles que su surco y su desfase sólo añadirían ruido.
+    """
+    lo, hi = SATIN_DETAIL_PPM
+    ppm = gb.px_per_mm / max(int(opts.supersample), 1)
+    t = min(max((ppm - lo) / (hi - lo), 0.0), 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def satin_phase_offset(
+    gb: GBuffer, order: NDArray[np.int32], turn: FloatArray, opts: RenderOptions
+) -> FloatArray:
+    """Desfase de torsión por puntada: `SATIN_PHASE_SCATTER · π · giro medio · ruido(orden)`.
+
+    En el tatami (giro 0) la fase sigue siendo continua entre filas; en el satén cada puntada
+    toma una fase propia, que depende de su número de orden y de la seed (igual en una
+    ventana que en la imagen completa).
+    """
+    noise = _hash_uniform(order.astype(np.int64), 0, int(opts.seed) + 2)
+    noise *= np.float32(satin_detail(gb, opts))
+    weight = turn.astype(np.float32).mean(axis=1)
+    lut = np.concatenate([np.float32(SATIN_PHASE_SCATTER * math.pi) * noise * weight, [0.0]])
+    return lut.astype(np.float32)[gb.stitch_id]
 
 
 def normals_from(
@@ -164,6 +209,7 @@ def normals_from(
     lengths_mm: FloatArray,
     grad: tuple[FloatArray, FloatArray],
     opts: RenderOptions,
+    phase_offset: FloatArray | None = None,
 ) -> FloatArray:
     """Normal por píxel: cilindro analítico + arqueo + relieve Sobel + torsión.
 
@@ -190,7 +236,7 @@ def normals_from(
     n /= np.sqrt(n[..., 0] ** 2 + n[..., 1] ** 2 + 1.0)[..., None]
 
     if opts.twist_depth != 0.0 and opts.twist_freq != 0.0:
-        phase = twist_phase(gb, opts)
+        phase = twist_phase(gb, opts, phase_offset)
         depth: FloatArray | np.float32 = np.float32(opts.twist_depth)
         long_lut = long_stitch_weight(lengths_mm)
         if LONG_TWIST_BOOST > 0.0 and bool(long_lut.any()):
@@ -279,7 +325,12 @@ def _hash_uniform(a: NDArray[np.int64], b: NDArray[np.int64] | int, seed: int) -
     return (h >> u32(8)).astype(np.float32) * np.float32(2.0 / 16777216.0) - np.float32(1.0)
 
 
-def thread_variation(gb: GBuffer, order: NDArray[np.int32], opts: RenderOptions) -> FloatArray:
+def thread_variation(
+    gb: GBuffer,
+    order: NDArray[np.int32],
+    opts: RenderOptions,
+    turn: FloatArray | None = None,
+) -> FloatArray:
     """Multiplicador de albedo: variación por puntada + grano de fibra, desde la seed.
 
     La variación de cada puntada depende de su número de orden (`order`) y el grano de la
@@ -304,6 +355,9 @@ def thread_variation(gb: GBuffer, order: NDArray[np.int32], opts: RenderOptions)
     # Desviación de ruido blanco de varianza 1 tras el filtro: suma de pesos al cuadrado.
     k = ndimage.gaussian_filter1d(np.eye(1, 2 * pad + 1, pad, dtype=np.float64)[0], sigma)
     grain /= np.float32(max(float((k**2).sum()), 1e-6))
+    if turn is not None:
+        damp = np.concatenate([turn.astype(np.float32).mean(axis=1), np.zeros(1, np.float32)])
+        grain *= 1.0 - np.float32(SATIN_GRAIN_DAMP) * damp[gb.stitch_id]
     out = 1.0 + np.float32(opts.thread_noise) * (
         np.float32(STITCH_JITTER_SHARE) * per_stitch + np.float32(GRAIN_SHARE) * grain * 0.5
     )
@@ -315,17 +369,20 @@ def thread_cavity(
     opts: RenderOptions,
     turn: FloatArray | None = None,
     lengths_mm: FloatArray | None = None,
+    phase_offset: FloatArray | None = None,
 ) -> FloatArray:
     """Multiplicador de las hendiduras finas del hilo.
 
     `giro` es el de cada extremo de la puntada (0 = el hilo sigue recto, como en el
     tatami; 1 = invierte el sentido, como en el satén); sin `turn` se toma 0.
 
-    * Surco entre hilos vecinos: `1 − k · smoothstep(GROOVE_START, 1, s)`, con `s` la
-      posición en la franja visible (0 lomo, 1 borde) y
-      `k = groove · (FILL_GROOVE_SCALE · (1 − giro) + (1 − SATIN_GROOVE_DAMP) · giro)`
-      con el giro medio de la puntada. Rampa ancha y suave; más débil en los rellenos (sin
-      efecto acanalado) y aún más en el satén, que debe leerse como un volumen continuo.
+    * Surco entre hilos vecinos: `1 − k · smoothstep(inicio, 1, s)`, con `s` la posición en
+      la franja visible (0 lomo, 1 borde). Con el giro medio de la puntada se mezclan el
+      relleno (`k = groove · FILL_GROOVE_SCALE`, desde `GROOVE_START`: sin efecto acanalado)
+      y el satén (`k = groove · SATIN_GROOVE_GAIN`, hasta `SATIN_GROOVE_MAX`, desde
+      `SATIN_GROOVE_START`: cada puntada se lee como un hilo). La ganancia del satén baja a
+      `SATIN_GROOVE_LOW` a poca resolución (`satin_detail`) y el surco se apaga a
+      `SATIN_END_FADE_MM` de los extremos con giro, donde la franja se estrecha.
     * Estría de torsión: `1 − k · ((1 + cos φ) / 2)^TWIST_GROOVE_POWER`, con la fase `φ`
       de `normals_from` y `k = twist_groove · (1 − SATIN_TWIST_DAMP · giro medio)`.
     * Satén largo: con `lengths_mm`, en las puntadas largas (satén sin dividir) se recupera
@@ -358,17 +415,29 @@ def thread_cavity(
             lut = np.concatenate([np.float32(LONG_SATIN_RESTORE) * long_lut, [0.0]])
             restore = lut.astype(np.float32)[sid]
     if opts.groove > 0.0:
-        s = np.clip(
-            (gb.strip_pos() - np.float32(GROOVE_START)) / np.float32(1.0 - GROOVE_START), 0.0, 1.0
-        )
+        # En el satén el surco empieza antes y es más hondo: cada puntada se lee como una raya
+        # (lomo claro, borde oscuro), como en los simuladores comerciales.
+        start = np.float32(GROOVE_START) + np.float32(SATIN_GROOVE_START - GROOVE_START) * mean_turn
+        s = np.clip((gb.strip_pos() - start) / (1.0 - start), 0.0, 1.0)
         ramp = s * s * (3.0 - 2.0 * s)
-        satin = np.float32(1.0 - SATIN_GROOVE_DAMP) + np.float32(SATIN_GROOVE_DAMP) * restore
-        k = np.float32(opts.groove) * (
-            np.float32(FILL_GROOVE_SCALE) * (1.0 - mean_turn) + satin * mean_turn
-        )
-        out *= (1.0 - k * ramp) / (1.0 - k * np.float32(GROOVE_MEAN))
+        if turn_lut is not None and lengths_mm is not None:
+            # Junto al extremo donde el hilo da la vuelta (borde de la columna) la franja visible
+            # se estrecha y el surco la cubriría entera: se desvanece en `SATIN_END_FADE_MM`.
+            length = np.concatenate([lengths_mm.astype(np.float32), [0.0]])[sid]
+            near_start = gb.u_mm <= 0.5 * length
+            d_end = np.where(near_start, np.abs(gb.u_mm), np.abs(length - gb.u_mm))
+            end_turn = np.where(near_start, turn_lut[sid, 0], turn_lut[sid, 1])
+            t = np.clip(d_end / np.float32(SATIN_END_FADE_MM), 0.0, 1.0)
+            ramp *= 1.0 - end_turn * (1.0 - t * t * (3.0 - 2.0 * t))
+        # Con pocos píxeles por puntada el surco hondo se vuelve grano: se suaviza hacia el
+        # valor del relleno según la resolución de salida (`satin_detail`).
+        detail = satin_detail(gb, opts)
+        gain = np.float32(SATIN_GROOVE_LOW + (SATIN_GROOVE_GAIN - SATIN_GROOVE_LOW) * detail)
+        satin = np.float32(min(opts.groove * gain, SATIN_GROOVE_MAX))
+        k = np.float32(opts.groove * FILL_GROOVE_SCALE) * (1.0 - mean_turn) + satin * mean_turn
+        out *= (1.0 - k * ramp) / (1.0 - k * 0.5 * (1.0 - start))
     if opts.twist_groove > 0.0 and opts.twist_freq != 0.0:
-        phase = twist_phase(gb, opts)
+        phase = twist_phase(gb, opts, phase_offset)
         ridge = (0.5 + 0.5 * np.cos(phase)) ** np.float32(TWIST_GROOVE_POWER)
         k = np.float32(opts.twist_groove) * (
             1.0 - np.float32(SATIN_TWIST_DAMP) * mean_turn * (1.0 - restore)

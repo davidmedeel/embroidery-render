@@ -217,6 +217,32 @@ detalle fino iguales en Devil, Tanjiro y Pooh); solo se desplaza el dibujo del g
 queda a 0,05 niveles de media de la imagen completa, y los fotogramas de fase de la animación a
 menos de 0,1.
 
+## Conectores y satén (1.4.0)
+
+Con Stranger Things a 300 ppp frente a la imagen de Wilcom quedaban tres conectores visibles:
+
+- **Puentes cortos** (barra → coma con remate en triángulo, coma → 8 de 0,8 mm). `_bridges`
+  oculta puntadas de 0,5 a 4 mm que salen de un objeto (≥ 2 puntadas anteriores cerca del
+  inicio) y entran en otro del mismo color (≥ 2 posteriores cerca del final) cruzando tela
+  desnuda (≥ 0,3 mm y ≥ 25 % de la puntada sin otra puntada del color encima). Se excluyen los
+  giros de fila, las filas paralelas de longitud parecida y el satén partido (cadena colineal
+  cuyos extremos coinciden con otra puntada).
+- **Conector de 9 mm pegado al travesaño del 4.** Contaba como tapado porque lo rozaban los
+  extremos del satén. Ahora una puntada posterior lo tapa sólo si pasa por encima (a menos de
+  0,25 mm y al menos 0,2 mm dentro de sus extremos).
+- Los conectores claramente largos (≥ 4 mm) admiten hasta dos puntadas cortas entre el remate y
+  el conector.
+
+Ocultas nuevas en los 17 diseños de prueba: entre 0 y 16 por diseño.
+
+Satén (barra, 8-4 y letras azules, 11,81 px/mm): Wilcom tiene «detalle fino» 13,7–15,3 y el
+nuestro 7,1–12,5, con manchas oscuras. Los surcos del satén estaban amortiguados al 25 % y la
+torsión compartía fase entre puntadas vecinas, lo que dibujaba bandas diagonales. Ahora el surco
+del satén es `groove × 3` (máx. 0,92) desde el 15 % de la franja, se apaga 0,6 mm antes de los
+extremos con giro, cada puntada lleva un desfase de torsión propio y el grano de fibra se reduce
+al 30 %. Resultado: barra 11,4, 8-4 13,2, R 14,6. Por debajo de 6 px/mm de salida el surco
+vuelve al 25 % (a esa escala sólo añadía grano). El tatami no cambia.
+
 ## Decisiones para no sobreajustar
 
 - El optimizador tiende a adelgazar el hilo (0,31–0,35 mm): sube el SSIM, pero los bordes de las

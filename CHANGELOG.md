@@ -6,6 +6,30 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-18
+
+Cleaner rendered images and satin that reads stitch by stitch.
+
+### Changed
+
+- Satin texture. Each satin stitch now shows as its own thread: a deeper groove along its
+  edges (starting closer to the crest), a twist pattern of its own instead of diagonal bands
+  across the column, and less blotchy fibre grain. The groove fades near the ends where the
+  thread turns, so column edges no longer get a light rim. The extra detail fades in between
+  6 and 10 output pixels per mm, so small previews keep the previous, smoother look. Fill and
+  running stitches are unchanged.
+
+### Fixed
+
+- Rendered images leave out more connectors between objects of the same colour:
+  - short bridges (0.5 to 4 mm) that cross bare fabric from the end of one object into the
+    next. Rows of fill or satin, row turns and split satin are excluded;
+  - long connectors whose tie is one or two short stitches away;
+  - long connectors that run along the edge of another object. A later stitch now counts as
+    covering a connector only if it passes over it, not if it just touches it.
+
+  View mode (`--show-travel`, the web stitch view) still shows them, as embroidery software does.
+
 ## [1.3.0] - 2026-12-18
 
 Embroidery to video: watch a design being stitched, from the command line or in the browser.
@@ -106,7 +130,8 @@ Development versions without tags (package version 0.1.0): CPU deferred-shading 
 (height map, twisted-thread normals, Kajiya-Kay specular, ambient occlusion, self-shadowing),
 PES/DST/JEF/EXP input through pyembroidery, presets, calibration and comparison tools.
 
-[Unreleased]: https://github.com/davidmedeel/embroidery-render/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/davidmedeel/embroidery-render/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/davidmedeel/embroidery-render/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/davidmedeel/embroidery-render/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/davidmedeel/embroidery-render/releases/tag/v1.2.1
 [1.2.0]: https://github.com/davidmedeel/embroidery-render/releases/tag/v1.2.0
