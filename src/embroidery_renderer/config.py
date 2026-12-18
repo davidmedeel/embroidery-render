@@ -88,7 +88,7 @@ class RenderOptions:
     ao_strength: float = _opt(0.62, "Intensidad de la oclusión ambiental.")
     shadow_strength: float = _opt(0.955, "Intensidad de la autosombra del relieve.")
     turn_shadow: float = _opt(
-        0.044, "Oscurecimiento del extremo donde el hilo invierte el sentido (satén).", cli=False
+        0.45, "Oscurecimiento del extremo donde el hilo invierte el sentido (satén).", cli=False
     )
     shadow_softness: float = _opt(0.907, "Suavizado de las sombras (1 = un ancho de hilo).")
     drop_shadow: float = _opt(

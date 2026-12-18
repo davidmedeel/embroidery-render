@@ -698,3 +698,22 @@ def test_satin_stitches_read_as_separate_threads() -> None:
     order = np.arange(st.count, dtype=np.int32)
     assert not shading.satin_phase_offset(gb, order, np.zeros_like(st.turn), opts).any()
     assert shading.satin_phase_offset(gb, order, np.ones_like(st.turn), opts)[inside].std() > 0.5
+
+
+def test_satin_texture_is_softer_on_light_threads() -> None:
+    from conftest import satin_column
+
+    from embroidery_renderer import shading
+
+    st = extract_stitches(satin_column())
+    opts = RenderOptions(**FAST)
+    tr = geo.compute_transform(st.bounds, opts)
+    gb = geo.rasterize(st, tr, opts)
+    inside = gb.stitch_id >= 0
+    satin = np.ones_like(st.turn)
+    gb.color[...] = (0.9, 0.9, 0.9)
+    white = shading.thread_cavity(gb, opts, satin, st.lengths)
+    gb.color[...] = (0.5, 0.02, 0.02)
+    red = shading.thread_cavity(gb, opts, satin, st.lengths)
+    # Las hendiduras del satén se ven mucho más en un hilo blanco: allí se suavizan.
+    assert float(white[inside].std()) < 0.7 * float(red[inside].std())

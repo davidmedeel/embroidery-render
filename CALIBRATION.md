@@ -243,6 +243,19 @@ extremos con giro, cada puntada lleva un desfase de torsión propio y el grano d
 al 30 %. Resultado: barra 11,4, 8-4 13,2, R 14,6. Por debajo de 6 px/mm de salida el surco
 vuelve al 25 % (a esa escala sólo añadía grano). El tatami no cambia.
 
+## Satén claro y volumen de columna (1.4.2)
+
+Con Jurassic Park y Evangelion (letras de satén blanco de 4,5–5 mm) frente a Wilcom a 300 ppp,
+el satén blanco de 1.4.0 tenía más detalle fino que Wilcom (17,5 frente a 14,5 y 14,8 frente a
+12,7) y le faltaba la sombra ancha de la columna (percentil 10: 186 frente a 169). El rojo de
+Stranger seguía por debajo de Wilcom: el surco multiplicativo se ve mucho más en un hilo claro.
+Ahora el surco y la estría del satén se multiplican por `1 − 0,6 · luminancia lineal` del hilo,
+y `turn_shadow` sube de 0,044 a 0,45 (sólo actúa en los extremos donde el hilo gira, es decir,
+en los bordes de las columnas). Resultado: Jurassic 12,1, Evangelion 8,6, barra de Stranger
+11,0 y 8-4 12,5; el relleno no cambia. El efecto de espiga de las letras anchas venía de 1.3.0
+y no lo causaba la torsión: es el reflejo de puntadas de ida y vuelta casi superpuestas, que
+ahora queda más suave con el surco atenuado.
+
 ## Decisiones para no sobreajustar
 
 - El optimizador tiende a adelgazar el hilo (0,31–0,35 mm): sube el SSIM, pero los bordes de las

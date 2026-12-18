@@ -51,6 +51,8 @@ SATIN_GROOVE_GAIN = 3.0
 SATIN_GROOVE_LOW = 0.25
 SATIN_GROOVE_MAX = 0.92
 SATIN_GROOVE_START = 0.15
+# Fracción del surco del satén que se pierde en un hilo blanco (luminancia lineal 1).
+SATIN_BRIGHT_DAMP = 0.6
 SATIN_END_FADE_MM = 0.6
 # Píxeles de salida por mm entre los que aparece el detalle de puntada del satén.
 SATIN_DETAIL_PPM = (6.0, 10.0)
@@ -414,6 +416,10 @@ def thread_cavity(
         if bool(long_lut.any()):
             lut = np.concatenate([np.float32(LONG_SATIN_RESTORE) * long_lut, [0.0]])
             restore = lut.astype(np.float32)[sid]
+    # En hilos claros la misma hendidura relativa se ve mucho más: en el satén se suaviza con
+    # la luminancia lineal del color del hilo.
+    lum = gb.color @ np.asarray([0.2126, 0.7152, 0.0722], np.float32)
+    bright = 1.0 - np.float32(SATIN_BRIGHT_DAMP) * np.clip(lum, 0.0, 1.0)
     if opts.groove > 0.0:
         # En el satén el surco empieza antes y es más hondo: cada puntada se lee como una raya
         # (lomo claro, borde oscuro), como en los simuladores comerciales.
@@ -434,6 +440,7 @@ def thread_cavity(
         detail = satin_detail(gb, opts)
         gain = np.float32(SATIN_GROOVE_LOW + (SATIN_GROOVE_GAIN - SATIN_GROOVE_LOW) * detail)
         satin = np.float32(min(opts.groove * gain, SATIN_GROOVE_MAX))
+        satin = satin * bright
         k = np.float32(opts.groove * FILL_GROOVE_SCALE) * (1.0 - mean_turn) + satin * mean_turn
         out *= (1.0 - k * ramp) / (1.0 - k * 0.5 * (1.0 - start))
     if opts.twist_groove > 0.0 and opts.twist_freq != 0.0:
@@ -442,6 +449,7 @@ def thread_cavity(
         k = np.float32(opts.twist_groove) * (
             1.0 - np.float32(SATIN_TWIST_DAMP) * mean_turn * (1.0 - restore)
         )
+        k = k * (1.0 - mean_turn * (1.0 - bright))
         out *= (1.0 - k * ridge) / (1.0 - k * np.float32(TWIST_GROOVE_MEAN))
     if opts.needle_dip > 0.0 and lengths_mm is not None:
         lut = np.concatenate([lengths_mm.astype(np.float32), np.zeros(1, np.float32)])

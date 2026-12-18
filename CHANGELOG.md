@@ -6,6 +6,24 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.4.2] - 2026-12-18
+
+### Changed
+
+- Satin on light threads. The deeper satin groove and twist from 1.4.0 left white and other
+  light satin (lettering, wide columns) looking streaky and dirty. Both now soften with the
+  thread's brightness (up to 60 % on white), so light satin reads as smooth thread, as in
+  commercial simulators, while dark and saturated colours keep the 1.4.0 detail.
+- Satin columns have more volume: the thread darkens towards the ends where it turns
+  (`turn_shadow` 0.044 → 0.45), giving each column a rounded, cushioned edge. Fill and running
+  stitches are unchanged.
+
+### Fixed
+
+- Web demo: the preview shrank the 1200 px PNG in a single step, which turned fine stitch
+  detail into wide false bands (the downloaded PNG was fine). The preview is now reduced in
+  halving steps to the size it is shown at.
+
 ## [1.4.1] - 2026-12-18
 
 ### Fixed
@@ -138,7 +156,8 @@ Development versions without tags (package version 0.1.0): CPU deferred-shading 
 (height map, twisted-thread normals, Kajiya-Kay specular, ambient occlusion, self-shadowing),
 PES/DST/JEF/EXP input through pyembroidery, presets, calibration and comparison tools.
 
-[Unreleased]: https://github.com/davidmedeel/embroidery-render/compare/v1.4.1...HEAD
+[Unreleased]: https://github.com/davidmedeel/embroidery-render/compare/v1.4.2...HEAD
+[1.4.2]: https://github.com/davidmedeel/embroidery-render/compare/v1.4.1...v1.4.2
 [1.4.1]: https://github.com/davidmedeel/embroidery-render/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/davidmedeel/embroidery-render/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/davidmedeel/embroidery-render/compare/v1.2.1...v1.3.0

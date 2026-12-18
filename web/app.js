@@ -43,6 +43,7 @@ let nextId = 1;
 const pending = new Map();
 let current = null; // { name, bytes, info }
 let lastUrl = null;
+let lastPreviewUrl = null;
 
 function setState(state) {
   app.dataset.state = state; // loading | ready | inspecting | loaded | rendering | done | error
@@ -208,6 +209,45 @@ async function loadFile(name, buffer) {
   }
 }
 
+// Reduce el PNG al tamaño en que se ve con reducciones a la mitad (cada una promedia 2 × 2
+// píxeles). Si el navegador lo reduce de una vez, el detalle fino de las puntadas se mezcla
+// en bandas anchas que no están en el PNG descargado.
+async function previewUrl(blob) {
+  const box = $("result").getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  const bitmap = await createImageBitmap(blob);
+  const maxW = Math.max(1, (box.width || bitmap.width) * dpr);
+  const maxH = Math.max(1, window.innerHeight * 0.78 * dpr);
+  const scale = Math.min(1, maxW / bitmap.width, maxH / bitmap.height);
+  if (scale > 0.95) {
+    bitmap.close();
+    return null;
+  }
+  const tw = Math.max(1, Math.round(bitmap.width * scale));
+  const th = Math.max(1, Math.round(bitmap.height * scale));
+  let src = bitmap;
+  let w = bitmap.width;
+  let h = bitmap.height;
+  while (w > tw || h > th) {
+    const nw = Math.max(tw, Math.ceil(w / 2));
+    const nh = Math.max(th, Math.ceil(h / 2));
+    const c = document.createElement("canvas");
+    c.width = nw;
+    c.height = nh;
+    const ctx = c.getContext("2d");
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(src, 0, 0, nw, nh);
+    if (src !== bitmap) src.width = src.height = 0;
+    src = c;
+    w = nw;
+    h = nh;
+  }
+  bitmap.close();
+  const out = await new Promise((resolve) => src.toBlob(resolve, "image/png"));
+  return out ? URL.createObjectURL(out) : null;
+}
+
 async function render() {
   if (!current) return;
   setState("rendering");
@@ -215,8 +255,17 @@ async function render() {
   try {
     const res = await call("render", { name: "design" + current.ext, data: current.bytes, options: options() });
     if (lastUrl) URL.revokeObjectURL(lastUrl);
-    lastUrl = URL.createObjectURL(new Blob([res.png], { type: "image/png" }));
-    $("preview").src = lastUrl;
+    const blob = new Blob([res.png], { type: "image/png" });
+    lastUrl = URL.createObjectURL(blob);
+    $("result").hidden = false;
+    if (lastPreviewUrl) URL.revokeObjectURL(lastPreviewUrl);
+    lastPreviewUrl = null;
+    try {
+      lastPreviewUrl = await previewUrl(blob);
+    } catch (err) {
+      lastPreviewUrl = null;
+    }
+    $("preview").src = lastPreviewUrl || lastUrl;
     const dl = $("download");
     dl.href = lastUrl;
     dl.download = current.name.replace(/\.[^.]+$/, "") + ".png";
