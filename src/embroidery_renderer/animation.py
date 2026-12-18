@@ -229,7 +229,7 @@ def build_animation(
         gb = canvas.gbuffer(slice(gy0 * ss, gy1 * ss), slice(gx0 * ss, gx1 * ss))
         image = shade_gbuffer(gb, stitches, opts, (gx1 - gx0, gy1 - gy0))
         crop = np.asarray(image.convert("RGB"))
-        local = _top_ids(gb.stitch_id, ss, crop.shape[:2])
+        local = _top_ids(gb.stitch_id, ss, (crop.shape[0], crop.shape[1]))
         win = (slice(y0, y1), slice(x0, x1))
         inner = (slice(y0 - gy0, y1 - gy0), slice(x0 - gx0, x1 - gx0))
         cur = crop[inner]
