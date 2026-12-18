@@ -439,8 +439,7 @@ def thread_cavity(
         # valor del relleno según la resolución de salida (`satin_detail`).
         detail = satin_detail(gb, opts)
         gain = np.float32(SATIN_GROOVE_LOW + (SATIN_GROOVE_GAIN - SATIN_GROOVE_LOW) * detail)
-        satin = np.float32(min(opts.groove * gain, SATIN_GROOVE_MAX))
-        satin = satin * bright
+        satin = np.float32(min(opts.groove * gain, SATIN_GROOVE_MAX)) * bright
         k = np.float32(opts.groove * FILL_GROOVE_SCALE) * (1.0 - mean_turn) + satin * mean_turn
         out *= (1.0 - k * ramp) / (1.0 - k * 0.5 * (1.0 - start))
     if opts.twist_groove > 0.0 and opts.twist_freq != 0.0:
