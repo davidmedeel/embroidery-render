@@ -515,6 +515,41 @@ def test_jump_tails_hidden_when_rendering_and_shown_when_viewing() -> None:
     assert jumps.shape == (1, 4)
 
 
+def _connector_pattern():  # type: ignore[no-untyped-def]
+    """Relleno de otro color y encima dos detalles negros unidos por una puntada larga sin corte."""
+    import pyembroidery
+
+    p = pyembroidery.EmbPattern()
+    p.add_thread("#e0c090")
+    for i in range(60):  # piel: relleno de 0,4 mm de separación
+        p.add_stitch_absolute(pyembroidery.STITCH, 0 if i % 2 == 0 else 160, i * 4)
+    p.add_command(pyembroidery.COLOR_CHANGE)
+    p.add_thread("#000000")
+    for x in range(20, 80, 10):  # detalle 1: pespunte
+        p.add_stitch_absolute(pyembroidery.STITCH, x, 60)
+    p.add_stitch_absolute(pyembroidery.STITCH, 60, 60)  # remate: vuelve atrás
+    p.add_stitch_absolute(pyembroidery.STITCH, 70, 60)
+    p.add_stitch_absolute(pyembroidery.STITCH, 70, 120)  # conexión de 6 mm sobre la piel
+    p.add_stitch_absolute(pyembroidery.STITCH, 80, 120)  # remate de entrada
+    p.add_stitch_absolute(pyembroidery.STITCH, 70, 120)
+    for x in range(80, 140, 10):  # detalle 2: pespunte
+        p.add_stitch_absolute(pyembroidery.STITCH, x, 120)
+    p.add_command(pyembroidery.END)
+    return p
+
+
+def test_connectors_hidden_when_rendering_and_shown_when_viewing() -> None:
+    pattern = _connector_pattern()
+    view = extract_stitches(pattern, show_travel=True)
+    render = extract_stitches(pattern)
+    connector = np.abs(view.lengths - 6.0) < 0.01
+    assert connector.sum() == 1
+    assert render.count == view.count - 1
+    assert not bool((np.abs(render.lengths - 6.0) < 0.01).any())
+    # Las puntadas del relleno, también largas y entre giros bruscos, se conservan.
+    assert int((render.lengths > 15.0).sum()) == int((view.lengths > 15.0).sum())
+
+
 def test_cli_boolean_flag(tmp_path: Path, pattern_files: Files) -> None:
     out = tmp_path / "view.png"
     assert (

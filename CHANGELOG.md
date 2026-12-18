@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-18
+
+### Fixed
+
+- Rendered images leave out connectors between objects of the same colour that a file stores as
+  one long stitch without a trim (tie-off, long stitch, tie-in), as Wilcom does when it saves an
+  image. `--show-travel` and the web stitch view keep them.
+
 ## [1.2.0] - 2026-12-13
 
 Closer to commercial previews on wide satin, long stitches and travel moves, plus an online demo
@@ -71,6 +79,7 @@ Development versions without tags (package version 0.1.0): CPU deferred-shading 
 (height map, twisted-thread normals, Kajiya-Kay specular, ambient occlusion, self-shadowing),
 PES/DST/JEF/EXP input through pyembroidery, presets, calibration and comparison tools.
 
-[Unreleased]: https://github.com/davidmedeel/embroidery-render/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/davidmedeel/embroidery-render/compare/v1.2.1...HEAD
+[1.2.1]: https://github.com/davidmedeel/embroidery-render/releases/tag/v1.2.1
 [1.2.0]: https://github.com/davidmedeel/embroidery-render/releases/tag/v1.2.0
 [1.1.0]: https://github.com/davidmedeel/embroidery-render/releases/tag/v1.1.0

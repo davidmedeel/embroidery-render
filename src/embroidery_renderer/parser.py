@@ -49,6 +49,22 @@ TAIL_MAX_ANGLE_DEG = 6.0
 TAIL_LENGTH_RATIO = (0.5, 1.6)
 # Puntadas seguidas que puede tener una cola de traslado.
 TAIL_MAX_SEGMENTS = 3
+# --- Conexiones entre objetos del mismo color (puntada larga sin corte) ----------
+# Una conexión mide al menos esto y al menos `CONNECTOR_RATIO` veces sus vecinas.
+CONNECTOR_MIN_MM = 1.5
+CONNECTOR_RATIO = 1.5
+# Remate: dos puntadas que van y vuelven por el mismo camino (giro mayor que esto y punto
+# final a menos de `CONNECTOR_RETRACE_MM` del de partida).
+CONNECTOR_TIE_TURN_DEG = 150.0
+CONNECTOR_RETRACE_MM = 0.6
+# Giro en cada extremo (grados) que, con un remate en un solo lado, también delata la conexión.
+CONNECTOR_SHARP_DEG = (60.0, 150.0)
+# Radio (mm) para buscar puntadas posteriores que la tapan o vecinas paralelas de su color.
+CONNECTOR_NEAR_MM = 0.45
+# Una conexión no está tapada por puntadas posteriores ni rodeada de puntadas paralelas de su
+# color (como lo está una puntada de relleno) en más de esta fracción de su recorrido.
+CONNECTOR_MAX_COVER = 0.5
+CONNECTOR_MAX_PARALLEL = 0.6
 
 # Giro asignado a un extremo de puntada sin puntada contigua (ver `_turn_factors`).
 FREE_END_TURN = 1.0
@@ -329,6 +345,99 @@ def _jump_tails(
     return hide
 
 
+def _turn_deg(a: NDArray[np.float64], b: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Giro (grados, 0–180) entre las direcciones de las filas de `a` y `b`."""
+    na = np.hypot(a[:, 0], a[:, 1])
+    nb = np.hypot(b[:, 0], b[:, 1])
+    cos = (a * b).sum(axis=1) / np.maximum(na * nb, 1e-9)
+    return np.degrees(np.arccos(np.clip(cos, -1.0, 1.0)))
+
+
+def _connectors(
+    p0: NDArray[np.float64],
+    p1: NDArray[np.float64],
+    idx: NDArray[np.int64],
+    block: NDArray[np.int64],
+) -> NDArray[np.bool_]:
+    """Conexiones entre objetos del mismo color guardadas como una puntada normal.
+
+    Al exportar, los programas de picaje convierten los conectores cortos en una sola puntada
+    larga sin corte. Al ver el diseño se muestran, pero la imagen guardada no los dibuja. Una
+    conexión:
+
+    * mide al menos `CONNECTOR_MIN_MM` y `CONNECTOR_RATIO` veces cada puntada vecina;
+    * une dos remates (el hilo va y vuelve por el mismo camino al acabar un objeto y al
+      empezar el siguiente), o un remate y un giro brusco en cada extremo;
+    * no queda tapada por puntadas posteriores, y no tiene al lado puntadas de su color
+      paralelas y de longitud parecida, como sí las tiene una puntada de relleno o de satén.
+    """
+    n = idx.size
+    hide = np.zeros(n, bool)
+    if n < 5:
+        return hide
+    d = p1 - p0
+    length = np.hypot(d[:, 0], d[:, 1])
+    cont = np.r_[False, idx[1:] == idx[:-1] + 1]
+    k = np.arange(2, n - 2)
+    near = np.maximum(length[k - 1], length[k + 1])
+    ok = (length[k] >= CONNECTOR_MIN_MM) & (length[k] >= CONNECTOR_RATIO * near)
+    ok &= cont[k] & cont[k + 1]
+    k = k[ok]
+    if k.size == 0:
+        return hide
+
+    def retrace(a: NDArray[np.int64], b: NDArray[np.int64]) -> NDArray[np.bool_]:
+        back = np.hypot(*(d[a] + d[b]).T) < CONNECTOR_RETRACE_MM
+        return (_turn_deg(d[a], d[b]) > CONNECTOR_TIE_TURN_DEG) & back
+
+    tie_off = cont[k - 1] & retrace(k - 2, k - 1)
+    tie_in = cont[k + 2] & retrace(k + 1, k + 2)
+    lo, hi = CONNECTOR_SHARP_DEG
+    t_in, t_out = _turn_deg(d[k - 1], d[k]), _turn_deg(d[k], d[k + 1])
+    sharp = (t_in > lo) & (t_in < hi) & (t_out > lo) & (t_out < hi)
+    much_longer = length[k] >= 2.0 * CONNECTOR_RATIO * np.maximum(length[k - 1], length[k + 1])
+    k = k[(tie_off & tie_in) | ((tie_off | tie_in) & (sharp | much_longer))]
+
+    # Muestras del interior de cada candidata frente a todas las puntadas cercanas.
+    lo_xy = np.minimum(p0, p1) - CONNECTOR_NEAR_MM
+    hi_xy = np.maximum(p0, p1) + CONNECTOR_NEAR_MM
+    for c in k:
+        steps = max(int(length[c] / 0.1), 2)
+        t = np.linspace(0.0, 1.0, steps + 1)
+        t = t[(t * length[c] > OCC_CELL_MM) & (t * length[c] < length[c] - OCC_CELL_MM)]
+        if t.size == 0:
+            continue
+        pts = p0[c] + d[c] * t[:, None]
+        box = (
+            (hi_xy[:, 0] >= pts[:, 0].min())
+            & (lo_xy[:, 0] <= pts[:, 0].max())
+            & (hi_xy[:, 1] >= pts[:, 1].min())
+            & (lo_xy[:, 1] <= pts[:, 1].max())
+        )
+        box[max(c - 3, 0) : c + 4] = False  # la propia puntada y sus remates
+        cand = np.nonzero(box)[0]
+        if cand.size == 0:
+            hide[c] = True
+            continue
+        # Distancia de cada muestra a cada puntada cercana.
+        a, ab = p0[cand], d[cand]
+        ab2 = np.maximum((ab**2).sum(axis=1), 1e-12)
+        u = np.clip(((pts[:, None, :] - a) * ab).sum(axis=2) / ab2, 0.0, 1.0)
+        dist = np.hypot(*(pts[:, None, :] - (a + u[..., None] * ab)).transpose(2, 0, 1))
+        close = dist < CONNECTOR_NEAR_MM
+        later = close & (cand > c)
+        turn = _turn_deg(np.broadcast_to(d[c], ab.shape), ab)
+        # Vecinas como las de un relleno: paralelas y de longitud parecida.
+        parallel = ((turn < 25.0) | (turn > 155.0)) & (length[cand] >= 0.5 * length[c])
+        same = close & ((block[cand] == block[c]) & parallel)
+        if (
+            later.any(axis=1).mean() < CONNECTOR_MAX_COVER
+            and same.any(axis=1).mean() < CONNECTOR_MAX_PARALLEL
+        ):
+            hide[c] = True
+    return hide
+
+
 def _travel_mask(
     idx: NDArray[np.int64],
     p0: NDArray[np.float64],
@@ -407,7 +516,9 @@ def extract_stitches(
       (`_restore_long_stitches`).
     * Salvo con `show_travel` (modo de visualización), se ocultan los hilos de traslado:
       el que sale de un remate y cruza tela vacía (`_travel_mask`, umbral `auto_trim_mm`;
-      0 lo desactiva) y la cola de un traslado tras un salto (`_jump_tails`).
+      0 lo desactiva), la cola de un traslado tras un salto (`_jump_tails`) y las
+      conexiones entre objetos del mismo color guardadas como una puntada larga
+      (`_connectors`).
     """
     raw = np.asarray(pattern.stitches, dtype=np.float64).reshape(-1, 3)
     if raw.shape[0] == 0:
@@ -433,6 +544,7 @@ def extract_stitches(
     idx, p0, p1 = idx[keep], p0[keep], p1[keep]
     if idx.size and not show_travel:
         travel = _travel_mask(idx, p0, p1, auto_trim_mm) | _jump_tails(cmd, xy, idx)
+        travel |= _connectors(p0, p1, idx, block[idx])
         idx, p0, p1 = idx[~travel], p0[~travel], p1[~travel]
     if idx.size == 0:
         raise EmbroideryError("El diseño no tiene puntadas visibles (solo saltos o cortes).")

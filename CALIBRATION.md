@@ -189,6 +189,21 @@ queda como una puntada. Esa puntada va en la misma dirección que el salto (meno
 casos de Saitama) y con casi la misma longitud. `_jump_tails` la oculta al renderizar (menos de
 6° y entre 0,5 y 1,6 veces el salto); `show_travel` la mantiene para el modo de visualización.
 
+**Conexiones guardadas como puntada (Tanjiro, 1.2.1).** Al exportar a PES, Wilcom convierte
+los conectores cortos entre objetos del mismo color en una sola puntada larga, sin corte. Al
+abrir el PES los muestra; al guardar la imagen, no. En el Tanjiro unían el ceño, la nariz, la
+boca y los ojos con líneas negras sobre la piel. `_connectors` las oculta al renderizar si:
+
+- miden al menos 1,5 mm y 1,5 veces cada vecina;
+- unen dos remates (ir y volver hasta caer a menos de 0,6 mm del inicio), o un remate y un giro
+  brusco en cada extremo, o un remate y una puntada tres veces más larga que sus vecinas;
+- no quedan tapadas por puntadas posteriores y no tienen al lado puntadas de su color paralelas y
+  de longitud parecida (como las de un relleno).
+
+Una regla solo de giros bruscos, sin remate, confundía puntadas de tatami en `car1` y se
+descartó. Ocultas nuevas: Tanjiro 10, Spider 3, Charm 3, car1 1 (las de Charm y car1, dentro de
+un relleno del mismo color) y ninguna en el resto. Métricas de las diez referencias sin cambios.
+
 ## Decisiones para no sobreajustar
 
 - El optimizador tiende a adelgazar el hilo (0,31–0,35 mm): sube el SSIM, pero los bordes de las
