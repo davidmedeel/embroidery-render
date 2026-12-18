@@ -523,7 +523,7 @@ def _bridge_samples(
     al inicio."""
     d = p1[ids] - p0[ids]
     length = np.hypot(d[:, 0], d[:, 1])
-    count = np.maximum(np.ceil(length / step).astype(np.int64), 1) + 1
+    count = np.maximum(np.ceil(length / step).astype(np.intp), 1) + 1
     rep = np.repeat(np.arange(ids.size), count)
     first = np.cumsum(count) - count
     t = (np.arange(rep.size) - first[rep]) / (count[rep] - 1)
@@ -543,7 +543,7 @@ def _near_stitches(
     def cells(sel: NDArray[np.int64]) -> tuple[NDArray[np.int64], NDArray[np.int64]]:
         # Puntos cada media celda a lo largo de cada puntada, en celdas de la rejilla.
         d = p1[sel] - p0[sel]
-        count = np.ceil(np.hypot(d[:, 0], d[:, 1]) / (0.5 * cell)).astype(np.int64) + 1
+        count = np.ceil(np.hypot(d[:, 0], d[:, 1]) / (0.5 * cell)).astype(np.intp) + 1
         rep = np.repeat(np.arange(sel.size), count)
         first = np.cumsum(count) - count
         t = (np.arange(rep.size) - first[rep]) / np.maximum(count[rep] - 1, 1)

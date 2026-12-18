@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-18
+
+### Fixed
+
+- The web demo failed with "Cannot cast array data from dtype('int64') to dtype('int32')" on
+  every file. The new connector rule passed 64-bit repeat counts to NumPy, which the 32-bit
+  WebAssembly build of Python does not accept. They now use the platform integer size.
+
 ## [1.4.0] - 2026-12-18
 
 Cleaner rendered images and satin that reads stitch by stitch.
@@ -130,7 +138,8 @@ Development versions without tags (package version 0.1.0): CPU deferred-shading 
 (height map, twisted-thread normals, Kajiya-Kay specular, ambient occlusion, self-shadowing),
 PES/DST/JEF/EXP input through pyembroidery, presets, calibration and comparison tools.
 
-[Unreleased]: https://github.com/davidmedeel/embroidery-render/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/davidmedeel/embroidery-render/compare/v1.4.1...HEAD
+[1.4.1]: https://github.com/davidmedeel/embroidery-render/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/davidmedeel/embroidery-render/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/davidmedeel/embroidery-render/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/davidmedeel/embroidery-render/releases/tag/v1.2.1
