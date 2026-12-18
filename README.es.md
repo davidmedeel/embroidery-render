@@ -13,6 +13,8 @@ hilo y solo con CPU. Sin GPU, sin OpenGL y sin drivers: funciona en cualquier se
 **embroidery-render**. Abajo, la misma zona de cada uno ampliada al doble.*
 
 **[Pruébalo online](https://davidmedeel.github.io/embroidery-render/)**: sube un PES, DST, JEF o EXP y descarga el PNG. Se ejecuta en tu navegador, el archivo no se sube a ningún servidor.
+**[Bordado a vídeo](https://davidmedeel.github.io/embroidery-render/es/video/)** reproduce el
+diseño puntada a puntada y lo descarga en MP4 o WebM.
 
 [Read in English](README.md)
 
@@ -45,6 +47,15 @@ Los flags (`--width`, `--px-per-mm`, `--padding`, `--supersample`, `--thread-wid
 `--shadow-softness`, `--light-angle`, `--light-elevation`, `--bg`, `--fabric-color`, `--colors`,
 `--seed`, `--config`, `--debug-buffers`, `--timings`) están descritos en el
 [README en inglés](README.md#command-line) y en `embroidery-render --help`.
+
+**Vídeo.** Si la salida acaba en `.mp4`, `.webm` o `.mov`, se escribe un vídeo del diseño
+bordándose sobre fondo `#D6D6D6` (requiere `pip install "embroidery-render[video]"`). `--speed`
+fija las puntadas por minuto, de 60 a 240000 (por defecto 240000); también hay `--fps`,
+`--keyframes` y `--max-duration`. El ancho por defecto del vídeo es 960 px.
+
+```bash
+embroidery-render diseno.pes bordado.mp4 --speed 30000
+```
 
 **Colores.** PES y JEF guardan el color de cada hilo. DST y EXP no: se usa una paleta de alto
 contraste, se avisa por stderr y `--colors` la sustituye.
@@ -96,4 +107,4 @@ El `Dockerfile` levanta el mismo servicio y lee el puerto de `$PORT`: se desplie
 
 ## Cambios
 
-Ver [CHANGELOG.md](CHANGELOG.md) (en inglés). Versión actual: **1.2.1**.
+Ver [CHANGELOG.md](CHANGELOG.md) (en inglés). Versión actual: **1.3.0**.

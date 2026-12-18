@@ -4,13 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "embroidery-render"
-version = "1.2.1"
-description = "Photorealistic CPU renderer for machine embroidery files (PES, DST, JEF, EXP) to PNG"
+version = "1.3.0"
+description = "Photorealistic CPU renderer for machine embroidery files (PES, DST, JEF, EXP) to PNG and stitch-out video"
 readme = "README.md"
 license = { text = "MIT" }
 keywords = [
     "embroidery", "machine-embroidery", "pes", "dst", "jef", "exp",
-    "renderer", "preview", "thumbnail", "pyembroidery", "stitch",
+    "renderer", "preview", "thumbnail", "pyembroidery", "stitch", "video", "stitch-simulator",
 ]
 classifiers = [
     "Development Status :: 5 - Production/Stable",
@@ -33,8 +33,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=7", "scikit-image>=0.21", "ruff>=0.4", "mypy>=1.8", "httpx>=0.27"]
+dev = ["pytest>=7", "scikit-image>=0.21", "ruff>=0.4", "mypy>=1.8", "httpx>=0.27", "imageio-ffmpeg>=0.5"]
 fast = ["numba>=0.59"]
+video = ["imageio-ffmpeg>=0.5"]
 api = ["fastapi>=0.110", "uvicorn>=0.29", "python-multipart>=0.0.9"]
 
 [project.urls]

@@ -16,6 +16,8 @@ same region of each at 2× zoom.*
 
 **[Try it online](https://davidmedeel.github.io/embroidery-render/)**: drop a PES, DST, JEF or EXP file and download the PNG. It runs in your
 browser with [Pyodide](https://pyodide.org/), so the file is never uploaded.
+**[Embroidery to video](https://davidmedeel.github.io/embroidery-render/video/)** plays the
+design stitch by stitch and downloads it as MP4 or WebM.
 
 [Leer en español](README.es.md)
 
@@ -38,6 +40,7 @@ single command or one Python call. Typical uses:
 - Lighting in linear colour space, Lanczos downsampling, 8-bit RGBA PNG output.
 - Backgrounds: transparent, solid colour or procedural fabric.
 - Deterministic output: all procedural noise comes from `--seed`.
+- Stitch-out video (`.mp4`, `.webm`) at 60 to 240,000 stitches per minute.
 - Pure NumPy + SciPy. Optional `numba` kernel for the rasterizer (about 8× faster on that stage).
 
 ## Install
@@ -54,7 +57,7 @@ and calibration tools. Requires Python 3.10 or newer.
 To install a fixed release without cloning:
 
 ```bash
-pip install "embroidery-render[fast] @ git+https://github.com/davidmedeel/embroidery-render.git@v1.2.1"
+pip install "embroidery-render[fast,video] @ git+https://github.com/davidmedeel/embroidery-render.git@v1.3.0"
 ```
 
 ## Command line
@@ -86,6 +89,30 @@ embroidery-render design.dst preview.png --bg fabric --colors "#203a8f,#f2b600"
 | `--config preset.toml` | Load a preset. Precedence: defaults < preset < flags. |
 | `--debug-buffers DIR` | Save height, normals, tangent, AO, shadow, diffuse and specular buffers. |
 | `--timings` | Print time per stage. |
+
+### Video
+
+If the output ends in `.mp4`, `.webm` or `.mov`, the CLI writes a video of the design being
+stitched on a `#D6D6D6` background (needs `pip install "embroidery-render[video]"`, which brings
+its own ffmpeg):
+
+```bash
+embroidery-render design.pes stitch-out.mp4                 # 240,000 stitches/min
+embroidery-render design.pes stitch-out.webm --speed 30000 --width 1280
+```
+
+| Option | Meaning |
+| --- | --- |
+| `--speed` | Stitches per minute, 60 to 240000 (default 240000). |
+| `--fps` | Frames per second (default 30). |
+| `--keyframes` | Rendered phases of the stitch-out; more is closer to a full render per frame and slower (default 48). |
+| `--max-duration` | Longest video allowed, in seconds (default 600). |
+
+Video width defaults to 960 px. The design is rendered once per phase (each colour change, long
+colours split further) and every pixel that changes is tagged with the stitch that reveals it, so
+frames are built by painting those changes in order. From Python:
+`build_animation(stitches, options)` and `write_video(animation, "out.mp4", speed=...)` in
+`embroidery_renderer.animation`.
 
 **Thread colours.** PES and JEF files store thread colours. DST and EXP do not: a high-contrast
 default palette is used, a warning is printed to stderr, and `--colors` overrides it.
@@ -149,7 +176,7 @@ demo runs in the browser.
 
 ## Changelog
 
-See [CHANGELOG.md](CHANGELOG.md). Current version: **1.2.1**.
+See [CHANGELOG.md](CHANGELOG.md). Current version: **1.3.0**.
 
 ## Tools
 

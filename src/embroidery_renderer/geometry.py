@@ -67,6 +67,9 @@ class GBuffer:
     strip: NDArray[np.float32] | None = None
     # Fila de la imagen completa en la que empieza este buffer (las franjas son vistas).
     row0: int = 0
+    # Píxel interno (x, y) donde cae el origen del diseño: los patrones que dependen de la
+    # posición (torsión, grano) se calculan en mm del diseño y no cambian con el encuadre.
+    origin: tuple[float, float] = (0.0, 0.0)
 
     @property
     def shape(self) -> tuple[int, int]:
@@ -91,6 +94,7 @@ class GBuffer:
             px_per_mm=self.px_per_mm,
             strip=None if self.strip is None else self.strip[sl],
             row0=self.row0 + (sl.start or 0),
+            origin=self.origin,
         )
 
 
@@ -514,6 +518,106 @@ def raster_backend(force_numpy: bool = False) -> tuple[RasterKernel, str]:
     return _KERNEL
 
 
+class RasterCanvas:
+    """Acumuladores del rasterizado: se pueden pintar puntadas por tandas, en orden.
+
+    El rasterizado es un «painter's algorithm» sobre buffers premultiplicados, así que pintar
+    las puntadas `[0, a)` y después `[a, b)` da lo mismo que pintar `[0, b)` de una vez. La
+    animación lo aprovecha para no volver a pintar lo ya cosido en cada fase.
+    """
+
+    def __init__(
+        self, transform: Transform, opts: RenderOptions, *, force_numpy: bool = False
+    ) -> None:
+        hh, ww = transform.height, transform.width
+        self.transform = transform
+        self.opts = opts
+        self.force_numpy = force_numpy
+        self.color_pm = np.zeros((hh, ww, 3), np.float32)
+        self.height = np.zeros((hh, ww), np.float32)
+        self.tan_pm = np.zeros((hh, ww, 2), np.float32)
+        self.u_pm = np.zeros((hh, ww), np.float32)
+        self.v_pm = np.zeros((hh, ww), np.float32)
+        self.alpha = np.zeros((hh, ww), np.float32)
+        self.sid: NDArray[np.int32] = np.full((hh, ww), -1, np.int32)
+
+    def draw(self, stitches: StitchData, first_id: int = 0) -> None:
+        """Pinta `stitches` encima de lo ya pintado; sus `stitch_id` empiezan en `first_id`."""
+        if stitches.count == 0:
+            return
+        transform, opts = self.transform, self.opts
+        s = np.float32(transform.scale)
+        off = np.array([transform.offset_x, transform.offset_y], dtype=np.float32)
+        order = np.argsort(stitches.order, kind="stable")
+        p0 = np.ascontiguousarray(stitches.p0[order] * s + off, dtype=np.float32)
+        p1 = np.ascontiguousarray(stitches.p1[order] * s + off, dtype=np.float32)
+        col = np.ascontiguousarray(stitches.color[order], dtype=np.float32)
+        # El kernel escribe la posición en el orden de pintado; luego se pasa a índice global.
+        sid = self.sid if first_id == 0 else np.full_like(self.sid, -1)
+        width_px = opts.thread_width * transform.scale
+        kernel, _ = raster_backend(self.force_numpy)
+        seg_mm = np.hypot(p1[:, 0] - p0[:, 0], p1[:, 1] - p0[:, 1]) / np.float32(transform.scale)
+        amps = loft_amplitude(seg_mm, opts.loft)
+        kernel(
+            p0, p1, col, self.color_pm, self.height, self.tan_pm, self.u_pm, self.v_pm,
+            self.alpha, sid,
+            float(width_px / 2.0),
+            float(opts.thread_width * opts.thread_height),
+            float(opts.taper_length * transform.scale),
+            float(opts.compress),
+            float(opts.max_height),
+            float(1.0 / transform.scale),
+            amps,
+            float(opts.loft_shape),
+        )  # fmt: skip
+        if first_id == 0 and np.array_equal(order, np.arange(order.size)):
+            return
+        lut = (order + first_id).astype(np.int32)
+        mask = sid >= 0
+        self.sid[mask] = lut[sid[mask]]
+
+    def gbuffer(
+        self, rows: slice = slice(None), cols: slice = slice(None), *, copy: bool = True
+    ) -> GBuffer:
+        """G-buffer (valores directos, no premultiplicados) de una ventana de la imagen.
+
+        Con `copy=False` se reutilizan los acumuladores (más rápido, pero el lienzo deja de
+        servir para seguir pintando); es lo que hace `rasterize`.
+        """
+        sl = (rows, cols)
+
+        def take(arr: NDArray[Any]) -> NDArray[Any]:
+            return arr[sl].copy() if copy else arr[sl]
+
+        alpha = take(self.alpha)
+        inv_a = np.zeros_like(alpha)
+        np.divide(1.0, alpha, out=inv_a, where=alpha > 1e-6)
+        color = take(self.color_pm)
+        color *= inv_a[..., None]
+        u = take(self.u_pm)
+        u *= inv_a
+        v = take(self.v_pm)
+        v *= inv_a
+        np.clip(v, -1.0, 1.0, out=v)
+        tan = take(self.tan_pm)
+        norm = np.sqrt(tan[..., 0] ** 2 + tan[..., 1] ** 2)
+        np.maximum(norm, 1e-6, out=norm)
+        tan /= norm[..., None]
+        y0 = rows.start or 0
+        x0 = cols.start or 0
+        return GBuffer(
+            color=color,
+            height=take(self.height),
+            tangent=tan,
+            u_mm=u,
+            v=v,
+            alpha=alpha,
+            stitch_id=take(self.sid),
+            px_per_mm=float(self.transform.scale),
+            origin=(float(self.transform.offset_x) - x0, float(self.transform.offset_y) - y0),
+        )
+
+
 def rasterize(
     stitches: StitchData,
     transform: Transform,
@@ -529,60 +633,6 @@ def rasterize(
     `h_new = min(base + h, max_height)` y `height = max(old, h_new)`.
     Color, tangente, `u` y `v` se mezclan con alpha («over» premultiplicado).
     """
-    hh, ww = transform.height, transform.width
-    s = np.float32(transform.scale)
-    off = np.array([transform.offset_x, transform.offset_y], dtype=np.float32)
-    order = np.argsort(stitches.order, kind="stable")
-    p0 = np.ascontiguousarray(stitches.p0[order] * s + off, dtype=np.float32)
-    p1 = np.ascontiguousarray(stitches.p1[order] * s + off, dtype=np.float32)
-    col = np.ascontiguousarray(stitches.color[order], dtype=np.float32)
-
-    color_pm = np.zeros((hh, ww, 3), np.float32)
-    height = np.zeros((hh, ww), np.float32)
-    tan_pm = np.zeros((hh, ww, 2), np.float32)
-    u_pm = np.zeros((hh, ww), np.float32)
-    v_pm = np.zeros((hh, ww), np.float32)
-    alpha = np.zeros((hh, ww), np.float32)
-    sid: NDArray[np.int32] = np.full((hh, ww), -1, np.int32)
-
-    width_px = opts.thread_width * transform.scale
-    kernel, _ = raster_backend(force_numpy)
-    seg_mm = np.hypot(p1[:, 0] - p0[:, 0], p1[:, 1] - p0[:, 1]) / np.float32(transform.scale)
-    amps = loft_amplitude(seg_mm, opts.loft)
-    kernel(
-        p0, p1, col, color_pm, height, tan_pm, u_pm, v_pm, alpha, sid,
-        float(width_px / 2.0),
-        float(opts.thread_width * opts.thread_height),
-        float(opts.taper_length * transform.scale),
-        float(opts.compress),
-        float(opts.max_height),
-        float(1.0 / transform.scale),
-        amps,
-        float(opts.loft_shape),
-    )  # fmt: skip
-    if not np.array_equal(order, np.arange(order.size)):
-        # Los ids del kernel son posiciones en el orden de pintado: se devuelven
-        # a índices de `stitches`.
-        lut = np.concatenate([order.astype(np.int32), np.array([-1], np.int32)])
-        sid = lut[sid].astype(np.int32, copy=False)
-
-    # De premultiplicado a valores directos.
-    inv_a = np.zeros_like(alpha)
-    np.divide(1.0, alpha, out=inv_a, where=alpha > 1e-6)
-    color_pm *= inv_a[..., None]
-    u_pm *= inv_a
-    v_pm *= inv_a
-    np.clip(v_pm, -1.0, 1.0, out=v_pm)
-    norm = np.sqrt(tan_pm[..., 0] ** 2 + tan_pm[..., 1] ** 2)
-    np.maximum(norm, 1e-6, out=norm)
-    tan_pm /= norm[..., None]
-    return GBuffer(
-        color=color_pm,
-        height=height,
-        tangent=tan_pm,
-        u_mm=u_pm,
-        v=v_pm,
-        alpha=alpha,
-        stitch_id=sid,
-        px_per_mm=float(transform.scale),
-    )
+    canvas = RasterCanvas(transform, opts, force_numpy=force_numpy)
+    canvas.draw(stitches)
+    return canvas.gbuffer(copy=False)

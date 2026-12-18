@@ -559,3 +559,71 @@ def test_cli_boolean_flag(tmp_path: Path, pattern_files: Files) -> None:
         == 0
     )
     assert out.exists()
+
+
+def test_window_render_matches_full_image() -> None:
+    """Renderizar una ventana del diseño da los mismos píxeles que la imagen completa.
+
+    La animación se apoya en esto: la torsión y el grano dependen de la posición en el
+    diseño, no de la esquina de la imagen.
+    """
+    from embroidery_renderer.renderer import render_with_gbuffer
+
+    stitches = extract_stitches(tatami_fill())
+    opts = RenderOptions(width=240, bg="#d6d6d6")
+    full = np.asarray(render_with_gbuffer(stitches, opts)[0].convert("RGB")).astype(int)
+    tf = geo.compute_transform(stitches.bounds, opts)
+    ppm = tf.scale / opts.supersample
+    ox, oy = tf.offset_x / opts.supersample, tf.offset_y / opts.supersample
+    x0, y0, x1, y1 = 40, 30, 160, 130
+    frame = ((x0 - ox) / ppm, (y0 - oy) / ppm, (x1 - ox) / ppm, (y1 - oy) / ppm)
+    crop_opts = opts.replace(width=None, px_per_mm=ppm)
+    crop = np.asarray(render_with_gbuffer(stitches, crop_opts, frame=frame)[0].convert("RGB"))
+    g = 8
+    diff = np.abs(crop.astype(int)[g:-g, g:-g] - full[y0 + g : y1 - g, x0 + g : x1 - g])
+    assert float(diff.mean()) < 0.5
+
+
+def test_animation_reaches_the_still_image_and_grows_monotonically() -> None:
+    from embroidery_renderer.animation import build_animation, keyframe_ends
+    from embroidery_renderer.renderer import render_stitches
+
+    stitches = extract_stitches(two_layers())
+    opts = RenderOptions(width=200)
+    anim = build_animation(stitches, opts, keyframes=6)
+    assert bool(np.all(np.diff(anim.reveal) >= 0))
+    assert anim.keyframe_ends[-1] == stitches.count
+    # Sin puntadas solo hay fondo gris; con todas, la imagen fija sobre ese fondo.
+    assert bool(np.all(anim.frame_at(0) == np.array(anim.background, np.uint8)))
+    still, _ = render_stitches(stitches, opts.replace(bg="#D6D6D6"))
+    assert np.array_equal(anim.frame_at(anim.count), np.asarray(still.convert("RGB")))
+    # Cada cambio de color es el final de una fase.
+    colour_ends = np.flatnonzero(np.diff(stitches.thread_index)) + 1
+    ends = keyframe_ends(stitches.thread_index, 6)
+    assert set(colour_ends.tolist()) <= set(ends.tolist()) | {0}
+    # El bordado cubre cada vez más fondo.
+    covered = [
+        int((anim.frame_at(n) != anim.frame_at(0)).any(axis=2).sum())
+        for n in np.linspace(0, anim.count, 5).astype(int)
+    ]
+    assert covered == sorted(covered) and covered[0] == 0 and covered[-1] > 0
+
+
+def test_animation_frames_follow_speed() -> None:
+    from embroidery_renderer.animation import build_animation
+
+    anim = build_animation(extract_stitches(two_layers()), RenderOptions(width=120), keyframes=3)
+    speed = 60.0 * anim.count  # todo el diseño en 1 s
+    frames = sum(1 for _ in anim.frames(speed=speed, fps=10, hold_s=0.5))
+    assert frames == anim.frame_count(speed, 10) + 5
+    with pytest.raises(EmbroideryError):
+        next(anim.frames(speed=59))
+
+
+def test_cli_writes_video(pattern_files: Files, tmp_path: Path) -> None:
+    pytest.importorskip("imageio_ffmpeg")
+    out = tmp_path / "sewing.mp4"
+    args = [str(pattern_files[("satin", ".pes")]), str(out), "--width", "160", "--keyframes", "4"]
+    assert cli_main(args) == 0
+    assert out.stat().st_size > 1000
+    assert cli_main([*args[:2], "--speed", "30"]) == 2

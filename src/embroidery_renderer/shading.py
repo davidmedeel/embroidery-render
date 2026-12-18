@@ -143,8 +143,9 @@ def twist_phase(gb: GBuffer, opts: RenderOptions) -> FloatArray:
     """
     rows, cols = gb.height.shape
     inv = np.float32(1.0 / gb.px_per_mm)
-    y = ((np.arange(rows, dtype=np.float32) + np.float32(gb.row0)) * inv)[:, None]
-    x = (np.arange(cols, dtype=np.float32) * inv)[None, :]
+    ox, oy = gb.origin
+    y = ((np.arange(rows, dtype=np.float64) + (gb.row0 - oy)) * inv).astype(np.float32)[:, None]
+    x = ((np.arange(cols, dtype=np.float64) - ox) * inv).astype(np.float32)[None, :]
     tx = gb.tangent[..., 0]
     ty = gb.tangent[..., 1]
     flip = np.where((tx < 0.0) | ((tx == 0.0) & (ty < 0.0)), -1.0, 1.0).astype(np.float32)
@@ -256,18 +257,53 @@ def kajiya_kay(
     return primary.astype(np.float32), secondary.astype(np.float32)
 
 
-def thread_variation(
-    gb: GBuffer, n_stitches: int, opts: RenderOptions, rng: np.random.Generator
-) -> FloatArray:
-    """Multiplicador de albedo: variación por puntada + grano de fibra, desde la seed."""
+def _hash_uniform(a: NDArray[np.int64], b: NDArray[np.int64] | int, seed: int) -> FloatArray:
+    """Ruido blanco uniforme en [-1, 1) que solo depende de (a, b, seed).
+
+    Es un hash entero de 32 bits (mezcla tipo `lowbias32`, con el desbordamiento natural de
+    `uint32`), así que el mismo punto del diseño o la misma puntada dan siempre el mismo
+    valor, se renderice la imagen entera o una ventana. `a` y `b` se combinan con
+    broadcasting (por ejemplo, una columna de filas y una fila de columnas).
+    """
+    u32 = np.uint32
+    ka = (np.asarray(a, np.int64) & 0xFFFFFFFF).astype(u32) * u32(0x9E3779B1)
+    kb = (np.asarray(b, np.int64) & 0xFFFFFFFF).astype(u32) * u32(0x85EBCA77)
+    h = ka + kb
+    h += u32((int(seed) * 0xC2B2AE3D) & 0xFFFFFFFF)
+    h ^= h >> u32(16)
+    h *= u32(0x7FEB352D)
+    h ^= h >> u32(15)
+    h *= u32(0x846CA68B)
+    h ^= h >> u32(16)
+    # 24 bits altos -> [0, 1) exacto en float32 -> [-1, 1).
+    return (h >> u32(8)).astype(np.float32) * np.float32(2.0 / 16777216.0) - np.float32(1.0)
+
+
+def thread_variation(gb: GBuffer, order: NDArray[np.int32], opts: RenderOptions) -> FloatArray:
+    """Multiplicador de albedo: variación por puntada + grano de fibra, desde la seed.
+
+    La variación de cada puntada depende de su número de orden (`order`) y el grano de la
+    posición en el diseño (`gb.origin`). Así, renderizar solo una parte del diseño (como
+    hace la animación) da exactamente los mismos valores que la imagen completa.
+    """
     if opts.thread_noise <= 0.0:
         return np.ones(gb.height.shape, np.float32)
-    jitter = rng.uniform(-1.0, 1.0, n_stitches + 1).astype(np.float32)
-    jitter[-1] = 0.0  # stitch_id = -1 (fondo)
-    per_stitch = jitter[gb.stitch_id]
-    grain = rng.standard_normal(gb.height.shape, dtype=np.float32)
-    grain = ndimage.gaussian_filter(grain, GRAIN_BLUR_PX * max(gb.px_per_mm / 12.0, 1.0))
-    grain /= max(float(grain.std()), 1e-6)
+    seed = int(opts.seed)
+    lut = np.concatenate([_hash_uniform(order.astype(np.int64), 0, seed), np.zeros(1, np.float32)])
+    per_stitch = lut[gb.stitch_id]  # stitch_id = -1 (fondo) -> 0
+    sigma = GRAIN_BLUR_PX * max(gb.px_per_mm / 12.0, 1.0)
+    pad = int(math.ceil(4.0 * sigma)) + 1
+    h, w = gb.shape
+    y0 = gb.row0 - int(round(gb.origin[1])) - pad
+    x0 = -int(round(gb.origin[0])) - pad
+    ys = np.arange(y0, y0 + h + 2 * pad, dtype=np.int64)[:, None]
+    xs = np.arange(x0, x0 + w + 2 * pad, dtype=np.int64)[None, :]
+    # Uniforme de varianza 1, suavizada; se recorta el margen para que no influya el borde.
+    noise = _hash_uniform(ys, xs, seed + 1) * np.float32(math.sqrt(3.0))
+    grain = ndimage.gaussian_filter(noise, sigma)[pad : pad + h, pad : pad + w]
+    # Desviación de ruido blanco de varianza 1 tras el filtro: suma de pesos al cuadrado.
+    k = ndimage.gaussian_filter1d(np.eye(1, 2 * pad + 1, pad, dtype=np.float64)[0], sigma)
+    grain /= np.float32(max(float((k**2).sum()), 1e-6))
     out = 1.0 + np.float32(opts.thread_noise) * (
         np.float32(STITCH_JITTER_SHARE) * per_stitch + np.float32(GRAIN_SHARE) * grain * 0.5
     )

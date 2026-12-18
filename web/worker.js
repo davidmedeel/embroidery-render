@@ -27,7 +27,8 @@ async function boot() {
   await pyodide.runPythonAsync(`
 import io, time
 import numpy as np
-from embroidery_renderer import render_file
+from embroidery_renderer import make_options, render_file
+from embroidery_renderer.animation import build_animation
 from embroidery_renderer.parser import jump_segments, load_stitches, read_pattern
 
 def _save(data, name):
@@ -64,6 +65,25 @@ def render_bytes(data, name, options):
     buf = io.BytesIO()
     image.save(buf, format="PNG", optimize=True)
     return buf.getvalue(), image.width, image.height, time.perf_counter() - start
+
+def animate_bytes(data, name, options, progress):
+    """Fases del cosido para el reproductor: cambios de píxel ordenados por puntada."""
+    path = _save(data, name)
+    opts = dict(options.to_py() if hasattr(options, "to_py") else options)
+    keyframes = int(opts.pop("keyframes", 40))
+    o = make_options(None, **opts)
+    st = load_stitches(path, palette=o.palette, auto_trim_mm=o.auto_trim_mm)
+    start = time.perf_counter()
+    anim = build_animation(st, o, keyframes=keyframes, progress=lambda i, n: progress(i, n))
+    colors = ["#%02x%02x%02x" % tuple(int(round(c * 255)) for c in rgb) for rgb in anim.palette_srgb]
+    return {
+        "width": anim.width, "height": anim.height, "count": anim.count,
+        "background": list(anim.background), "colors": colors,
+        "seconds": time.perf_counter() - start,
+        "pixel": anim.pixel.tobytes(), "reveal": anim.reveal.tobytes(), "rgb": anim.rgb.tobytes(),
+        "needle": anim.needle.astype(np.float32).tobytes(),
+        "thread": anim.thread_index.astype(np.uint16).tobytes(),
+    }
 `);
   progress(4, 4, "ready");
   postMessage({ type: "ready", version: manifest.version });
@@ -94,6 +114,19 @@ self.onmessage = async (event) => {
       delete info.thread;
       delete info.jumps;
       postMessage({ type: "inspected", id, info, segments, thread, jumps }, [segments.buffer, thread.buffer, jumps.buffer]);
+    } else if (action === "animate") {
+      const fn = pyodide.globals.get("animate_bytes");
+      const report = (i, n) => postMessage({ type: "job-progress", id, step: i, total: n });
+      const res = fn(data, name, pyodide.toPy(options), report);
+      const info = res.toJs({ dict_converter: Object.fromEntries });
+      res.destroy();
+      const out = {};
+      const typed = { pixel: Int32Array, reveal: Int32Array, rgb: Uint8Array, needle: Float32Array, thread: Uint16Array };
+      for (const [key, Kind] of Object.entries(typed)) {
+        out[key] = new Kind(info[key].slice().buffer); // copia fuera de la memoria de WebAssembly
+        delete info[key];
+      }
+      postMessage({ type: "animated", id, info, ...out }, Object.values(out).map((a) => a.buffer));
     } else if (action === "render") {
       const fn = pyodide.globals.get("render_bytes");
       const res = fn(data, name, pyodide.toPy(options));

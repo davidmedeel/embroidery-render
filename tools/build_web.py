@@ -1,9 +1,13 @@
 """Prepara la carpeta `web/` para publicarla (GitHub Pages o un servidor estático).
 
 Construye el wheel del paquete en `web/wheels/`, escribe `web/wheels/latest.json` (lo lee
-`worker.js` para instalarlo con micropip), copia el diseño de demo y genera las páginas
-`web/index.html` (inglés) y `web/es/index.html` (español) a partir de `web/template.html` y
-`web/i18n.json`, con sus datos estructurados, `sitemap.xml` y `robots.txt`.
+`worker.js` para instalarlo con micropip), copia el diseño de demo y genera las páginas de cada
+idioma (inglés en la raíz, español en `es/`) con sus datos estructurados, `sitemap.xml` y
+`robots.txt`:
+
+* el conversor a PNG, `index.html`, desde `web/template.html` y `web/i18n.json`;
+* bordado a vídeo, `video/index.html`, desde `web/template_video.html` y `web/i18n_video.json`
+  (los textos que no define los toma de `i18n.json`).
 
     python tools/build_web.py
     python -m http.server -d web 8000
@@ -24,6 +28,11 @@ ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "web"
 SITE = "https://davidmedeel.github.io/embroidery-render/"
 AUTHOR = {"@type": "Person", "name": "David Medel", "url": "https://davidmedel.es"}
+# (plantilla, textos, subcarpeta) de cada página; la subcarpeta va tras la del idioma.
+PAGES = (
+    ("template.html", "i18n.json", ""),
+    ("template_video.html", "i18n_video.json", "video/"),
+)
 
 
 def build_wheel(out: Path) -> Path:
@@ -76,7 +85,7 @@ def _jsonld(t: dict[str, object], url: str, version: str) -> str:
     graph = [
         {
             "@type": "WebApplication",
-            "name": "embroidery-render",
+            "name": t.get("app_name", "embroidery-render"),
             "url": url,
             "inLanguage": t["lang"],
             "description": t["meta_description"],
@@ -106,40 +115,52 @@ def _jsonld(t: dict[str, object], url: str, version: str) -> str:
 
 def build_pages(version: str) -> None:
     """Genera las páginas de cada idioma, el sitemap y robots.txt."""
-    template = (WEB / "template.html").read_text(encoding="utf-8")
-    strings = json.loads((WEB / "i18n.json").read_text(encoding="utf-8"))
-    urls = {lang: SITE + t["path"] for lang, t in strings.items()}
-    for lang, t in strings.items():
-        other = "es" if lang == "en" else "en"
-        url = urls[lang]
-        values = {k: html.escape(v, quote=True) for k, v in t.items() if isinstance(v, str)}
-        values.update(
-            url=url,
-            url_en=urls["en"],
-            url_es=urls["es"],
-            site=SITE,
-            year=str(datetime.date.today().year),
-            base="../" if t["path"] else "./",
-            other_url=urls[other],
-            other_lang=other,
-            faq_html=_faq_html(t["faq"]),
-            jsonld=_jsonld(t, url, version),
-        )
-        page = template
-        for key, value in values.items():
-            page = page.replace("{{" + key + "}}", value)
-        missing = sorted({m.split("}}")[0] for m in page.split("{{")[1:]})
-        if missing:
-            raise SystemExit(f"Faltan textos en {lang}: {missing}")
-        out = WEB / t["path"] / "index.html"
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(page, encoding="utf-8")
+    base_strings = json.loads((WEB / "i18n.json").read_text(encoding="utf-8"))
+    langs = {lang: t["path"] for lang, t in base_strings.items()}  # "" o "es/"
+    home = {lang: SITE + prefix for lang, prefix in langs.items()}
+    video = {lang: SITE + prefix + "video/" for lang, prefix in langs.items()}
+    groups: list[dict[str, str]] = []
+    for template_name, strings_name, sub in PAGES:
+        template = (WEB / template_name).read_text(encoding="utf-8")
+        strings = json.loads((WEB / strings_name).read_text(encoding="utf-8"))
+        urls = {lang: SITE + prefix + sub for lang, prefix in langs.items()}
+        groups.append(urls)
+        for lang, prefix in langs.items():
+            t = {**base_strings[lang], **strings.get(lang, {})}
+            other = "es" if lang == "en" else "en"
+            path = prefix + sub
+            url = urls[lang]
+            values = {k: html.escape(v, quote=True) for k, v in t.items() if isinstance(v, str)}
+            values.update(
+                url=url,
+                url_en=urls["en"],
+                url_es=urls["es"],
+                site=SITE,
+                year=str(datetime.date.today().year),
+                base="../" * path.count("/") or "./",
+                other_url=urls[other],
+                other_lang=other,
+                home_url=home[lang],
+                video_url=video[lang],
+                faq_html=_faq_html(t["faq"]),
+                jsonld=_jsonld(t, url, version),
+            )
+            page = template
+            for key, value in values.items():
+                page = page.replace("{{" + key + "}}", value)
+            missing = sorted({m.split("}}")[0] for m in page.split("{{")[1:]})
+            if missing:
+                raise SystemExit(f"Faltan textos en {template_name} ({lang}): {missing}")
+            out = WEB / path / "index.html"
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text(page, encoding="utf-8")
     entries = "".join(
         f"  <url><loc>{u}</loc>"
         + "".join(
             f'<xhtml:link rel="alternate" hreflang="{lg}" href="{v}"/>' for lg, v in urls.items()
         )
         + "</url>\n"
+        for urls in groups
         for u in urls.values()
     )
     (WEB / "sitemap.xml").write_text(

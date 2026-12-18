@@ -87,6 +87,7 @@ def render_with_gbuffer(
     stitches: StitchData,
     options: RenderOptions,
     frame: tuple[float, float, float, float] | None = None,
+    bounds: tuple[float, float, float, float] | None = None,
 ) -> tuple[Image.Image, Timings, GBuffer, StitchData]:
     """Como `render_stitches`, y además devuelve el G-buffer y las puntadas usadas.
 
@@ -94,11 +95,15 @@ def render_with_gbuffer(
 
     `frame = (x0, y0, x1, y1)` en mm limita el render a esa ventana del diseño
     (sin padding); se usa para calibrar sobre recortes a resolución completa.
+
+    `bounds = (x0, y0, x1, y1)` en mm fija el encuadre (con padding) en lugar del de las
+    puntadas: la animación lo usa para que todas las fases del cosido compartan imagen.
     """
     options.validate()
     if stitches.count == 0:
         raise EmbroideryError("El diseño no tiene puntadas visibles.")
-    bounds = stitches.bounds
+    if bounds is None:
+        bounds = stitches.bounds
     if frame is not None:
         lo = np.minimum(stitches.p0, stitches.p1)
         hi = np.maximum(stitches.p0, stitches.p1)
@@ -113,7 +118,6 @@ def render_with_gbuffer(
         options = options.replace(padding=0.0)
         bounds = frame
     timings: Timings = {}
-    rng = np.random.default_rng(int(options.seed))
 
     def lap(name: str, start: float) -> float:
         now = time.perf_counter()
@@ -123,7 +127,34 @@ def render_with_gbuffer(
     t = time.perf_counter()
     transform = compute_transform(bounds, options)
     gb = rasterize(stitches, transform, options)
-    t = lap("gbuffer", t)
+    lap("gbuffer", t)
+    size = (transform.out_width, transform.out_height)
+    image = shade_gbuffer(gb, stitches, options, size, timings)
+    timings["total"] = sum(timings.values())
+    return image, timings, gb, stitches
+
+
+def shade_gbuffer(
+    gb: GBuffer,
+    stitches: StitchData,
+    options: RenderOptions,
+    size: tuple[int, int],
+    timings: Timings | None = None,
+) -> Image.Image:
+    """Sombrea un G-buffer ya rasterizado y lo reduce a `size = (W, H)`.
+
+    `gb.stitch_id` indexa `stitches` (puede ser un G-buffer de una ventana de la imagen,
+    como los que usa la animación). Si se da `timings`, suma en él el tiempo por etapa.
+    """
+    timings = timings if timings is not None else {}
+    rng = np.random.default_rng(int(options.seed))
+
+    def lap(name: str, start: float) -> float:
+        now = time.perf_counter()
+        timings[name] = timings.get(name, 0.0) + (now - start)
+        return now
+
+    t = time.perf_counter()
     lengths = stitches.lengths
     pack_threads(gb, lengths, options.packing)
     t = lap("empaquetado", t)
@@ -139,7 +170,7 @@ def render_with_gbuffer(
     cast = lighting_fx.drop_shadow(gb, light, options)
     t = lap("sombras", t)
 
-    variation = shading.thread_variation(gb, stitches.count, options, rng)
+    variation = shading.thread_variation(gb, stitches.order, options)
     rgb = np.empty(gb.shape + (3,), np.float32)
     keep_debug = bool(options.debug_buffers)
     normals = np.empty(gb.shape + (3,), np.float32) if keep_debug else None
@@ -184,7 +215,7 @@ def render_with_gbuffer(
         premult[..., 3] = 1.0
     t = lap("fondo", t)
 
-    small = _downsample(premult, (transform.out_width, transform.out_height))
+    small = _downsample(premult, size)
     a_out = np.clip(small[..., 3], 0.0, 1.0)
     inv = np.zeros_like(a_out)
     np.divide(1.0, a_out, out=inv, where=a_out > 1e-4)
@@ -194,8 +225,7 @@ def render_with_gbuffer(
     out[out[..., 3] == 0] = 0
     image = Image.fromarray(out, "RGBA")
     lap("post", t)
-    timings["total"] = sum(timings.values())
-    return image, timings, gb, stitches
+    return image
 
 
 def render_pattern(pattern: Any, options: RenderOptions | None = None) -> Image.Image:
@@ -268,4 +298,5 @@ __all__ = [
     "render_pattern",
     "render_stitches",
     "render_with_gbuffer",
+    "shade_gbuffer",
 ]

@@ -204,6 +204,19 @@ Una regla solo de giros bruscos, sin remate, confundía puntadas de tatami en `c
 descartó. Ocultas nuevas: Tanjiro 10, Spider 3, Charm 3, car1 1 (las de Charm y car1, dentro de
 un relleno del mismo color) y ninguna en el resto. Métricas de las diez referencias sin cambios.
 
+## Vídeo del bordado (1.3.0)
+
+La animación renderiza el bordado una vez por fase (48 por defecto: cada cambio de color y los
+colores largos partidos) y guarda, para cada píxel que cambia, la puntada que lo descubre. Para
+que eso sea fiel, renderizar una ventana del diseño tiene que dar los mismos píxeles que la
+imagen completa en esa zona. No pasaba: la fase de la torsión se medía desde la esquina de la
+imagen y el grano y la variación por puntada salían de un generador aleatorio que dependía del
+tamaño del buffer. Ahora la torsión y el grano usan coordenadas del diseño (`GBuffer.origin`) y
+la variación por puntada un hash del número de puntada. El aspecto no cambia (brillo medio y
+detalle fino iguales en Devil, Tanjiro y Pooh); solo se desplaza el dibujo del grano. Una ventana
+queda a 0,05 niveles de media de la imagen completa, y los fotogramas de fase de la animación a
+menos de 0,1.
+
 ## Decisiones para no sobreajustar
 
 - El optimizador tiende a adelgazar el hilo (0,31–0,35 mm): sube el SSIM, pero los bordes de las

@@ -6,6 +6,33 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-18
+
+Embroidery to video: watch a design being stitched, from the command line or in the browser.
+
+### Added
+
+- Video output. When the output file ends in `.mp4`, `.webm` or `.mov`, the CLI writes a video
+  of the design being stitched on a `#D6D6D6` background. `--speed` sets stitches per minute
+  (60 to 240000, default 240000); `--fps`, `--keyframes` and `--max-duration` are also
+  available. Needs the new `video` extra (`imageio-ffmpeg`).
+- `embroidery_renderer.animation`: `build_animation` renders the stitch-out once per phase
+  (colour changes, with long colours split) and stores which stitch reveals each pixel, so
+  any frame is the background plus a list of pixel changes. `write_video` encodes it with ffmpeg.
+- New web page, "Embroidery to video" (`/video/`, `/es/video/`), with a player modelled on
+  commercial stitch simulators: colour timeline with range markers, stitch counter, start,
+  previous/next colour, reverse, pause, stop, play, speed slider in stitches per minute and a
+  follow-the-needle zoom. The play menu downloads the whole design or the marked range as MP4
+  (Chrome, Edge, Safari) or WebM (Firefox), recorded in the browser.
+- `RasterCanvas` (paint stitches in batches) and `shade_gbuffer` (shade any G-buffer window),
+  used by the animation.
+
+### Changed
+
+- Thread twist and fibre grain are computed in design coordinates, and per-stitch colour
+  variation from the stitch number. A window of a design now renders exactly like the same
+  region of the whole image. Images keep the same look; the grain pattern is shifted.
+
 ## [1.2.1] - 2026-12-18
 
 ### Fixed
@@ -79,7 +106,8 @@ Development versions without tags (package version 0.1.0): CPU deferred-shading 
 (height map, twisted-thread normals, Kajiya-Kay specular, ambient occlusion, self-shadowing),
 PES/DST/JEF/EXP input through pyembroidery, presets, calibration and comparison tools.
 
-[Unreleased]: https://github.com/davidmedeel/embroidery-render/compare/v1.2.1...HEAD
+[Unreleased]: https://github.com/davidmedeel/embroidery-render/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/davidmedeel/embroidery-render/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/davidmedeel/embroidery-render/releases/tag/v1.2.1
 [1.2.0]: https://github.com/davidmedeel/embroidery-render/releases/tag/v1.2.0
 [1.1.0]: https://github.com/davidmedeel/embroidery-render/releases/tag/v1.1.0

@@ -14,6 +14,7 @@ build/
 .claude/
 web/index.html
 web/es/
+web/video/
 web/sitemap.xml
 web/robots.txt
 # Lo genera examples/make_demo.py
