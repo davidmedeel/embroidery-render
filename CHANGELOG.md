@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.5.2] - 2026-12-18
+
+### Fixed
+
+- Connectors that cross the gap in several stitches are now hidden when rendering. Example:
+  the tip of a satin that runs over bare fabric into a travel path, which a later satin or
+  fill covers (the eyes of a round patch joining its ring). Up to three stitches, 6 mm in all.
+  - A chain of stitches only counts if it ends in such a travel: the next stitch runs at least
+    1 mm under a later satin or fill of its colour, crossing it, covered by two or more
+    stitches. Running detail lines (outlines that go back over themselves, spider webs, lines
+    that meet at a junction) are kept.
+  - A single stitch also counts when it ends in such a travel, however much later the covering
+    object is stitched (it used to need it within the next 400 stitches).
+
 ## [1.5.1] - 2026-12-18
 
 ### Changed

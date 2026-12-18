@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -382,11 +383,13 @@ def _two_islands_with_travel():  # type: ignore[no-untyped-def]
 
 def test_auto_trim_hides_travel_thread_over_bare_fabric() -> None:
     pattern = _two_islands_with_travel()
-    kept = extract_stitches(pattern, auto_trim_mm=0.0)
+    # En modo de visualización se dibuja el hilo que cruza el hueco. (Con `auto_trim_mm=0`
+    # también se oculta: sus dos puntadas son además un conector entre islas, ver `_bridges`.)
+    kept = extract_stitches(pattern, show_travel=True)
     trimmed = extract_stitches(pattern)
     gap = (kept.p0[:, 0] > 4.6) & (kept.p1[:, 0] > 4.6) & (kept.p0[:, 0] < 9.4)
     gap |= (kept.p0[:, 0] < 9.4) & (kept.p1[:, 0] < 9.4) & (kept.p1[:, 0] > 4.6)
-    assert gap.any()  # sin auto-corte se dibuja el hilo que cruza el hueco
+    assert gap.any()
     mid = 0.5 * (trimmed.p0[:, 0] + trimmed.p1[:, 0])
     assert not ((mid > 5.0) & (mid < 9.0)).any()
     # Las islas siguen completas.
@@ -627,6 +630,39 @@ def test_bridge_leaving_a_satin_in_line_with_its_rows_is_hidden() -> None:
     assert int((np.abs(render.lengths - 4.0) < 0.05).sum()) == int(
         (np.abs(view.lengths - 4.0) < 0.05).sum()
     )
+
+
+def _satin_then_travel(cover: bool) -> Any:
+    """Satén, dos puntadas sobre tela vacía y un traslado recto que (si `cover`) tapa después un
+    satén que lo cruza."""
+    import pyembroidery
+
+    p = pyembroidery.EmbPattern()
+    p.add_thread("#ff0000")
+    for i in range(22):  # satén A: 3 mm de ancho, 0,3 mm entre pasadas; acaba en (30, 63)
+        p.add_stitch_absolute(pyembroidery.STITCH, 0 if i % 2 == 0 else 30, i * 3)
+    p.add_stitch_absolute(pyembroidery.STITCH, 42, 71)  # conector en dos puntadas
+    p.add_stitch_absolute(pyembroidery.STITCH, 55, 78)
+    for x in range(80, 205, 25):  # traslado de 2,5 mm por puntada
+        p.add_stitch_absolute(pyembroidery.STITCH, x, 78)
+    if cover:
+        for i, x in enumerate(range(50, 200, 3)):  # satén B, filas verticales sobre el traslado
+            p.add_stitch_absolute(pyembroidery.STITCH, x, 63 if i % 2 == 0 else 93)
+    p.add_command(pyembroidery.END)
+    return p
+
+
+def test_bridge_in_several_stitches_into_a_covered_travel_is_hidden() -> None:
+    """El conector cruza el hueco en dos puntadas y entra en un traslado que un satén posterior
+    tapa (la punta de un ojo que se une al aro de un parche). Sin ese satén se conserva."""
+    view = extract_stitches(_satin_then_travel(True), show_travel=True)
+    render = extract_stitches(_satin_then_travel(True))
+    chain = (view.p0[:, 0] > 2.9) & (view.p0[:, 0] < 4.3) & (view.p0[:, 1] > 6.2)
+    assert int(chain.sum()) == 2
+    kept = {(round(float(a[0]), 2), round(float(a[1]), 2)) for a in render.p0}
+    assert all((round(float(a[0]), 2), round(float(a[1]), 2)) not in kept for a in view.p0[chain])
+    bare = extract_stitches(_satin_then_travel(False))
+    assert bare.count == extract_stitches(_satin_then_travel(False), show_travel=True).count
 
 
 def test_cli_boolean_flag(tmp_path: Path, pattern_files: Files) -> None:

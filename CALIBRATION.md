@@ -288,6 +288,23 @@ ahora queda más suave con el surco atenuado.
   como una espira. Comparado con Wilcom: el surco baja a la mitad por debajo de 1,5 mm y vuelve
   al valor normal a 3 mm.
 
+## Conectores en varias puntadas (1.5.2)
+
+- **Spider Man Mask v2.** La punta de cada ojo acaba y el hilo cruza la tela negra en dos
+  puntadas (1,2 y 1,4 mm) hasta el centro del aro, por donde sigue un traslado que el satén del
+  aro tapa unas 900 puntadas después. Ninguna de las dos puntadas acaba dentro de un objeto, así
+  que la regla de una sola puntada no las veía. Ahora se buscan cadenas de hasta 3 puntadas
+  (`BRIDGE_CHAIN`), 6 mm en total.
+- **Qué hace falta para que una cadena se oculte.** La puntada siguiente tiene que ir al menos
+  1 mm (`BRIDGE_NEXT_MM`) bajo puntadas posteriores de su color que la crucen, y al menos dos
+  distintas la tienen que tapar. Cada condición evita un fallo visto al probar:
+  - sin exigir que las puntadas la crucen, se cortaban trozos de los contornos de doble pasada
+    de Tanjiro, porque la vuelta del pespunte tapaba la ida;
+  - sin el mínimo de 1 mm y dos puntadas, se cortaban líneas que se juntan en un cruce;
+  - sin limitar las cadenas a este caso, se ocultaban tramos de la telaraña de Spider.
+- Revisión: en 20 diseños, las puntadas nuevas que se ocultan quedan bajo otros objetos (no
+  cambian la imagen), salvo las dos de cada ojo de Spider Man Mask v2.
+
 ## Decisiones para no sobreajustar
 
 - El optimizador tiende a adelgazar el hilo (0,31–0,35 mm): sube el SSIM, pero los bordes de las

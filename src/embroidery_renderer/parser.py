@@ -94,6 +94,10 @@ BRIDGE_MIN_BARE_FRAC = 0.25
 # objeto que acaba) o después (el que empieza), pasan a menos de `BRIDGE_SEARCH_MM`.
 BRIDGE_END_STITCHES = 2
 BRIDGE_WINDOW = 400
+# Un conector puede cruzar el hueco en hasta este número de puntadas seguidas.
+BRIDGE_CHAIN = 3
+# Tramo (mm) del comienzo de la puntada siguiente que debe quedar tapado (ver `_next_covered`).
+BRIDGE_NEXT_MM = 1.0
 BRIDGE_COLLINEAR_DEG = 20.0
 # Giro a partir del cual una puntada vuelve hacia atrás, como las filas de un satén.
 BRIDGE_REVERSE_DEG = 150.0
@@ -620,18 +624,38 @@ def _bridges(
     maybe[k] = ~regular & cont[k] & (length[k] >= lo_len) & (length[k] <= hi_len)
     for b in np.unique(block):
         ids = np.nonzero((block == b) & ~hidden)[0]
-        cand = ids[maybe[ids]]
-        if cand.size == 0 or ids.size < 5:
+        single = ids[maybe[ids]]
+        if single.size == 0 or ids.size < 5:
             continue
-        near = _near_stitches(p0, p1, ids, cand)
+        near = _near_stitches(p0, p1, ids, single)
         pts, sid, _ = _bridge_samples(p0, p1, near, BRIDGE_TREE_STEP_MM)
         tree = cKDTree(pts)
-        # Primero lo barato: cada extremo dentro de un objeto (antes / después).
-        cand = cand[
-            _end_inside(tree, sid, p1[cand], cand, +1) & _end_inside(tree, sid, p0[cand], cand, -1)
-        ]
-        if cand.size == 0:
+        # Cadenas de hasta `BRIDGE_CHAIN` puntadas seguidas (inicio, final): el conector puede
+        # cruzar el hueco en varias puntadas.
+        starts, ends = [single], [single]
+        cur = single
+        for _ in range(BRIDGE_CHAIN - 1):
+            nx = cur + 1
+            ok_nx = (nx < n) & np.isin(nx, single)
+            cur = nx[ok_nx]
+            starts.append(starts[-1][ok_nx])
+            ends.append(cur)
+        s_all, e_all = np.concatenate(starts), np.concatenate(ends)
+        span = np.cumsum(np.r_[0.0, length])
+        s_all, e_all = (x[span[e_all + 1] - span[s_all] <= hi_len] for x in (s_all, e_all))
+        # Primero lo barato: cada extremo dentro de un objeto (antes / después). El final también
+        # vale si entra en un traslado que tapa una puntada posterior de su color.
+        # Una cadena (más de una puntada) solo cuenta si entra en un traslado: si no, puede ser
+        # un pespunte de detalle que va de una línea a otra (una telaraña, un contorno).
+        covered = _next_covered(tree, sid, p0, p1, e_all, n)
+        inside = _end_inside(tree, sid, p0[s_all], s_all, -1)
+        inside &= covered | ((e_all == s_all) & _end_inside(tree, sid, p1[e_all], e_all, +1))
+        s_all, e_all = s_all[inside], e_all[inside]
+        if s_all.size == 0:
             continue
+        cand = np.unique(
+            np.concatenate([np.arange(s, e + 1) for s, e in zip(s_all, e_all, strict=True)])
+        )
         q, own, along = _bridge_samples(p0, p1, cand)
         inner = (along > BRIDGE_END_SKIP_MM) & (along < length[own] - BRIDGE_END_SKIP_MM)
         q, own = q[inner], own[inner]
@@ -653,15 +677,62 @@ def _bridges(
         cos = cross / np.maximum(length[own][:, None] * np.sqrt(ab2), 1e-12)
         limit = np.where(cos > BRIDGE_PARALLEL_COS, BRIDGE_ROW_MM, CONNECTOR_COVER_MM)
         bare = ~(ok & (u >= 0.0) & (u <= 1.0) & (perp < limit)).any(axis=1)
-        stitch, inv = np.unique(own, return_inverse=True)
-        n_bare = np.bincount(inv, bare)
-        frac = n_bare / np.bincount(inv)
-        gap = stitch[
-            (n_bare * BRIDGE_STEP_MM >= BRIDGE_MIN_BARE_MM) & (frac >= BRIDGE_MIN_BARE_FRAC)
-        ]
-        for c in gap:
-            if not _in_pattern(c, p0, p1, d, length, cont, block):
-                out[c] = True
+        n_bare = np.bincount(own, bare, n)
+        n_all = np.bincount(own, minlength=n)
+        for s, e in zip(s_all, e_all, strict=True):
+            nb = float(n_bare[s : e + 1].sum())
+            frac = nb / max(float(n_all[s : e + 1].sum()), 1.0)
+            if nb * BRIDGE_STEP_MM < BRIDGE_MIN_BARE_MM or frac < BRIDGE_MIN_BARE_FRAC:
+                continue
+            if not any(
+                _in_pattern(int(c), p0, p1, d, length, cont, block) for c in range(s, e + 1)
+            ):
+                out[s : e + 1] = True
+    return out
+
+
+def _next_covered(
+    tree: cKDTree,
+    sid: NDArray[np.int64],
+    p0: NDArray[np.float64],
+    p1: NDArray[np.float64],
+    cand: NDArray[np.int64],
+    n: int,
+) -> NDArray[np.bool_]:
+    """La puntada que sigue a cada candidata empieza bajo puntadas posteriores de su color.
+
+    Es un traslado por debajo de un objeto que se borda después (sin límite de distancia en el
+    orden) y lo cruza: se comprueban `BRIDGE_NEXT_MM` de su comienzo. Hace falta que la
+    puntada siguiente mida eso y que la tapen dos puntadas distintas.
+    """
+    out = np.zeros(cand.size, bool)
+    nxt = np.minimum(cand + 1, n - 1)
+    d_all = p1[nxt] - p0[nxt]
+    # El traslado sigue al menos `BRIDGE_NEXT_MM` (no un remate ni el cruce de dos líneas).
+    ok = (cand + 1 < n) & (np.hypot(d_all[:, 0], d_all[:, 1]) >= BRIDGE_NEXT_MM)
+    if not ok.any():
+        return out
+    j = nxt[ok]
+    d = d_all[ok]
+    length = np.hypot(d[:, 0], d[:, 1])
+    ts = np.asarray([0.25, 0.5, 0.75, 1.0])
+    reach = np.full(length.shape, BRIDGE_NEXT_MM)
+    pts = p0[j][:, None, :] + d[:, None, :] * (reach / length)[:, None, None] * ts[None, :, None]
+    dist, nb = tree.query(pts.reshape(-1, 2), k=24, distance_upper_bound=CONNECTOR_COVER_MM)
+    who = np.where(np.isfinite(dist), sid[np.minimum(nb, sid.size - 1)], -1)
+    # Solo cuentan las puntadas que la cruzan (relleno o satén por encima). Una paralela es el
+    # mismo pespunte que vuelve sobre sí mismo, como en los contornos de doble pasada.
+    dj = np.repeat(d / length[:, None], ts.size, axis=0)
+    dw = p1[who] - p0[who]
+    cos = np.abs((dw * dj[:, None, :]).sum(axis=-1)) / np.maximum(
+        np.hypot(dw[..., 0], dw[..., 1]), 1e-9
+    )
+    later = (who > np.repeat(j, ts.size)[:, None] + 1) & (cos < BRIDGE_PARALLEL_COS)
+    covered = later.any(axis=1).reshape(-1, ts.size).all(axis=1)
+    # Lo tapan al menos dos puntadas distintas (un relleno o un satén, no una sola línea).
+    first = np.where(later, who, -1).max(axis=1).reshape(-1, ts.size)
+    distinct = np.array([np.unique(r[r >= 0]).size >= 2 for r in first], bool)
+    out[ok] = covered & distinct
     return out
 
 

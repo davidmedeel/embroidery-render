@@ -3,7 +3,7 @@
 from .config import EmbroideryError, RenderOptions, load_preset, make_options
 from .renderer import render_file, render_pattern
 
-__version__ = "1.5.1"
+__version__ = "1.5.2"
 
 __all__ = [
     "EmbroideryError",
