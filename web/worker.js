@@ -27,6 +27,7 @@ async function boot() {
   await pyodide.runPythonAsync(`
 import io, time
 import numpy as np
+from PIL import Image
 from embroidery_renderer import make_options, render_file
 from embroidery_renderer.animation import build_animation
 from embroidery_renderer.parser import jump_segments, load_stitches, read_pattern
@@ -58,13 +59,26 @@ def inspect_bytes(data, name, palette):
     }
 
 def render_bytes(data, name, options):
+    """PNG completo y, si se pide \`preview\` = [ancho, alto] máximos en píxeles de pantalla, una
+    copia reducida con Lanczos para mostrarla. Reducida por el navegador, la trama fina de las
+    puntadas se mezcla en rayas (moiré) que no están en el PNG."""
     path = _save(data, name)
     opts = dict(options.to_py() if hasattr(options, "to_py") else options)
+    box = opts.pop("preview", None)
     start = time.perf_counter()
     image = render_file(path, **opts)
+    seconds = time.perf_counter() - start
     buf = io.BytesIO()
     image.save(buf, format="PNG", optimize=True)
-    return buf.getvalue(), image.width, image.height, time.perf_counter() - start
+    small = b""
+    if box:
+        scale = min(1.0, float(box[0]) / image.width, float(box[1]) / image.height)
+        if scale < 0.95:
+            size = (max(1, round(image.width * scale)), max(1, round(image.height * scale)))
+            out = io.BytesIO()
+            image.resize(size, Image.LANCZOS, reducing_gap=3.0).save(out, format="PNG")
+            small = out.getvalue()
+    return buf.getvalue(), image.width, image.height, seconds, small
 
 def animate_bytes(data, name, options, progress):
     """Fases del cosido para el reproductor: cambios de píxel ordenados por puntada."""
@@ -130,10 +144,11 @@ self.onmessage = async (event) => {
     } else if (action === "render") {
       const fn = pyodide.globals.get("render_bytes");
       const res = fn(data, name, pyodide.toPy(options));
-      const [png, width, height, seconds] = res.toJs();
+      const [png, width, height, seconds, small] = res.toJs();
       res.destroy();
       const bytes = png.slice(); // copy out of WebAssembly memory
-      postMessage({ type: "rendered", id, png: bytes, width, height, seconds }, [bytes.buffer]);
+      const preview = small.slice();
+      postMessage({ type: "rendered", id, png: bytes, preview, width, height, seconds }, [bytes.buffer, preview.buffer]);
     }
   } catch (err) {
     fail(id, err);

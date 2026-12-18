@@ -55,10 +55,16 @@ const app = $("app");
 const fileInput = $("file");
 const drop = $("drop");
 const prepareBtn = $("prepare");
-const canvas = $("video-canvas");
+// `full` tiene la resolución del vídeo (es la que se graba); `view` es lo que se ve, dibujado al
+// tamaño en pantalla con suavizado de calidad. Si el navegador reduce el canvas por CSS, la trama
+// fina de las puntadas se mezcla en rayas (moiré).
+const full = document.createElement("canvas");
+const ctx = full.getContext("2d");
+const view = $("video-canvas");
+const vctx = view.getContext("2d");
 const needleCanvas = $("needle-canvas");
-const ctx = canvas.getContext("2d");
 const nctx = needleCanvas.getContext("2d");
+const steps = []; // canvases intermedios para reducir a la mitad antes del último paso
 
 let worker = null;
 let nextId = 1;
@@ -250,8 +256,8 @@ function setupPlayer(res) {
     needle: res.needle, thread: res.thread,
   };
   anim.blocks = colourBlocks(anim.thread, anim.colors);
-  canvas.width = needleCanvas.width = anim.width;
-  canvas.height = needleCanvas.height = anim.height;
+  full.width = needleCanvas.width = anim.width;
+  full.height = needleCanvas.height = anim.height;
   image = ctx.createImageData(anim.width, anim.height);
   blank = new Uint8ClampedArray(image.data.length);
   const [r, g, b] = anim.background;
@@ -265,6 +271,7 @@ function setupPlayer(res) {
   markIn = 0;
   markOut = anim.count;
   $("stitch").max = String(anim.count);
+  $("stitch-total").textContent = `/ ${anim.count}`;
   const timeline = $("timeline");
   timeline.setAttribute("aria-valuemax", String(anim.count));
   $("colors").replaceChildren(...anim.blocks.map((block) => {
@@ -274,7 +281,56 @@ function setupPlayer(res) {
     return seg;
   }));
   $("player").hidden = false;
+  layoutStage();
   draw(true);
+}
+
+// Tamaño en pantalla del vídeo (sin pasar de su resolución) y resolución del canvas visible:
+// la de la pantalla, o hasta tres veces más al seguir la aguja con zoom.
+function layoutStage() {
+  if (!anim) return;
+  const availW = $("stage").clientWidth || anim.width;
+  const availH = Math.max(240, window.innerHeight * 0.7);
+  const s = Math.min(1, availW / anim.width, availH / anim.height);
+  const cssW = Math.max(1, Math.round(anim.width * s));
+  const cssH = Math.max(1, Math.round(anim.height * s));
+  view.style.width = `${cssW}px`;
+  view.style.height = `${cssH}px`;
+  const k = (window.devicePixelRatio || 1) * (follow ? 3 : 1);
+  const w = Math.min(anim.width, Math.round(cssW * k));
+  const h = Math.min(anim.height, Math.round(cssH * k));
+  if (view.width !== w || view.height !== h) {
+    view.width = w;
+    view.height = h;
+  }
+  blit();
+}
+
+// Copia `full` en `view`: reducciones a la mitad y un último paso, con suavizado de calidad.
+function blit() {
+  if (!anim) return;
+  let src = full;
+  let w = full.width;
+  let h = full.height;
+  let i = 0;
+  while (w >= 2 * view.width && h >= 2 * view.height) {
+    w = Math.ceil(w / 2);
+    h = Math.ceil(h / 2);
+    const step = steps[i] || (steps[i] = document.createElement("canvas"));
+    if (step.width !== w || step.height !== h) {
+      step.width = w;
+      step.height = h;
+    }
+    const sctx = step.getContext("2d");
+    sctx.imageSmoothingEnabled = true;
+    sctx.imageSmoothingQuality = "high";
+    sctx.drawImage(src, 0, 0, w, h);
+    src = step;
+    i += 1;
+  }
+  vctx.imageSmoothingEnabled = true;
+  vctx.imageSmoothingQuality = "high";
+  vctx.drawImage(src, 0, 0, view.width, view.height);
 }
 
 function lowerBound(arr, x) {
@@ -306,6 +362,7 @@ function paint(n) {
   }
   applied = target;
   ctx.putImageData(image, 0, 0);
+  blit();
 }
 
 function draw(force = false) {
@@ -331,9 +388,15 @@ function updateControls(n) {
   $("mark-in").style.left = pct(markIn);
   $("mark-out").style.left = pct(markOut);
   $("timeline").setAttribute("aria-valuenow", String(n));
-  $("btn-play").setAttribute("aria-pressed", String(dir === 1));
-  $("btn-reverse").setAttribute("aria-pressed", String(dir === -1));
-  $("btn-pause").setAttribute("aria-pressed", String(dir === 0));
+  const btn = $("btn-play");
+  const playing = dir !== 0;
+  if (btn.dataset.playing !== String(playing)) {
+    btn.dataset.playing = String(playing);
+    btn.querySelector(".msr").textContent = playing ? "pause" : "play_arrow";
+    const label = playing ? btn.dataset.pause : btn.dataset.play;
+    btn.title = label;
+    btn.setAttribute("aria-label", label);
+  }
 }
 
 function drawNeedle(n) {
@@ -345,7 +408,7 @@ function drawNeedle(n) {
   }
   const x = anim.needle[(n - 1) * 2];
   const y = anim.needle[(n - 1) * 2 + 1];
-  const cssW = canvas.clientWidth || anim.width;
+  const cssW = view.clientWidth || anim.width;
   const unit = anim.width / cssW; // one CSS pixel in canvas pixels
   const scale = follow ? 3 : 1;
   const w = (1.4 * unit) / scale;
@@ -364,7 +427,7 @@ function drawNeedle(n) {
   nctx.fill();
   if (follow) {
     // Zoom (CSS only, so a download records the whole design) centred on the needle.
-    const cssH = canvas.clientHeight || anim.height;
+    const cssH = view.clientHeight || anim.height;
     const nx = (x / anim.width) * cssW;
     const ny = (y / anim.height) * cssH;
     const tx = Math.min(0, Math.max(cssW - cssW * scale, cssW / 2 - nx * scale));
@@ -447,8 +510,10 @@ function sliderToSpm(v) {
 }
 
 function setSpeed() {
-  spm = sliderToSpm(Number($("speed").value));
+  const slider = $("speed");
+  spm = sliderToSpm(Number(slider.value));
   $("speed-label").textContent = `${spm} s/m`;
+  slider.style.setProperty("--fill", `${Number(slider.value) / 10}%`);
 }
 
 // ---------------------------------------------------------------- timeline and marks
@@ -493,7 +558,7 @@ dragOn($("mark-out"), (event) => {
 // ---------------------------------------------------------------- download (MediaRecorder)
 
 function pickMime() {
-  if (typeof MediaRecorder === "undefined" || !canvas.captureStream) return null;
+  if (typeof MediaRecorder === "undefined" || !full.captureStream) return null;
   const candidates = [
     "video/mp4;codecs=avc1.640028", "video/mp4;codecs=avc1", "video/mp4",
     "video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm",
@@ -523,7 +588,7 @@ function download(range) {
   pos = from;
   shown = -1;
   draw(true);
-  const stream = canvas.captureStream(FPS);
+  const stream = full.captureStream(FPS);
   const recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 10_000_000 });
   const chunks = [];
   recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
@@ -564,7 +629,7 @@ function stopRecording(keep) {
 }
 
 function lockPlayer(locked) {
-  document.querySelectorAll(".toolbar button, .toolbar input, .marks button").forEach((el) => (el.disabled = locked));
+  document.querySelectorAll(".controls button, .controls input, .marks button").forEach((el) => (el.disabled = locked));
   $("rec-cancel").hidden = !locked;
   app.classList.toggle("is-recording", locked);
 }
@@ -612,16 +677,14 @@ prepareBtn.addEventListener("click", prepare);
 
 $("btn-start").addEventListener("click", () => { pause(); seek(markIn); });
 $("btn-prev").addEventListener("click", prevColour);
-$("btn-reverse").addEventListener("click", () => play(-1));
-$("btn-pause").addEventListener("click", pause);
 $("btn-next").addEventListener("click", nextColour);
 $("btn-end").addEventListener("click", () => { pause(); seek(markOut); });
-$("btn-stop").addEventListener("click", () => { pause(); seek(markIn); });
-$("btn-play").addEventListener("click", () => play(1));
+$("btn-play").addEventListener("click", () => (dir === 0 ? play(1) : pause()));
 $("btn-follow").addEventListener("click", () => {
   follow = !follow;
   $("btn-follow").setAttribute("aria-pressed", String(follow));
   $("stage").classList.toggle("following", follow);
+  layoutStage();
   draw(true);
 });
 $("btn-more").addEventListener("click", (event) => {
@@ -670,7 +733,10 @@ function keys(event) {
   }
 }
 
-window.addEventListener("resize", () => draw(true));
+window.addEventListener("resize", () => {
+  layoutStage();
+  draw(true);
+});
 
 // Año del copyright: siempre el actual, aunque la página se generara antes.
 $("year").textContent = String(new Date().getFullYear());

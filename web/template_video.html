@@ -30,6 +30,8 @@
   <meta name="twitter:image" content="{{site}}og.png">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231d1b19'/%3E%3Cpath d='M8 23 L24 9 M8 16 L17 8 M15 24 L24 16' stroke='%23e8834f' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@24,500,1,0&icon_names=content_cut,download,fast_forward,fast_rewind,movie,my_location,pause,play_arrow,skip_next,skip_previous,speed&display=block">
   <link rel="stylesheet" href="{{base}}style.css">
   <script type="application/ld+json">{{jsonld}}</script>
 </head>
@@ -124,40 +126,47 @@
             </div>
           </div>
 
-          <div class="timeline" id="timeline" role="slider" tabindex="0" aria-label="{{timeline_label}}" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
-            <div class="colors" id="colors"></div>
-            <div class="shade left" id="shade-left"></div>
-            <div class="shade right" id="shade-right"></div>
-            <div class="playhead" id="playhead"></div>
-          </div>
-          <div class="marks" id="marks">
-            <button type="button" class="mark" id="mark-in" aria-label="{{mark_in}}" title="{{mark_in}}"></button>
-            <button type="button" class="mark" id="mark-out" aria-label="{{mark_out}}" title="{{mark_out}}"></button>
+          <div class="scrub">
+            <div class="timeline" id="timeline" role="slider" tabindex="0" aria-label="{{timeline_label}}" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
+              <div class="colors" id="colors"></div>
+              <div class="shade left" id="shade-left"></div>
+              <div class="shade right" id="shade-right"></div>
+              <div class="playhead" id="playhead"></div>
+            </div>
+            <div class="marks" id="marks">
+              <button type="button" class="mark" id="mark-in" aria-label="{{mark_in}}" title="{{mark_in}}"></button>
+              <button type="button" class="mark" id="mark-out" aria-label="{{mark_out}}" title="{{mark_out}}"></button>
+            </div>
           </div>
 
-          <div class="toolbar" role="toolbar" aria-label="{{player_label}}">
-            <input type="number" class="stitch-num" id="stitch" min="0" value="0" step="1" aria-label="{{stitch_label}}" title="{{stitch_label}}">
-            <span class="tb-sep" aria-hidden="true"></span>
-            <button type="button" class="tb" id="btn-start" title="{{tb_start}}" aria-label="{{tb_start}}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="2.6" height="14"/><path d="M19 5 9 12l10 7z"/></svg></button>
-            <button type="button" class="tb" id="btn-prev" title="{{tb_prev_color}}" aria-label="{{tb_prev_color}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5 3 12l9 7zM21 5l-9 7 9 7z"/></svg></button>
-            <button type="button" class="tb" id="btn-reverse" title="{{tb_reverse}}" aria-label="{{tb_reverse}}" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5 6 12l11 7z"/></svg></button>
-            <button type="button" class="tb" id="btn-pause" title="{{tb_pause}}" aria-label="{{tb_pause}}" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="5" width="3.6" height="14"/><rect x="13.9" y="5" width="3.6" height="14"/></svg></button>
-            <button type="button" class="tb" id="btn-next" title="{{tb_next_color}}" aria-label="{{tb_next_color}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5l9 7-9 7zM12 5l9 7-9 7z"/></svg></button>
-            <button type="button" class="tb" id="btn-end" title="{{tb_end}}" aria-label="{{tb_end}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l10 7-10 7z"/><rect x="16.4" y="5" width="2.6" height="14"/></svg></button>
-            <button type="button" class="tb" id="btn-stop" title="{{tb_stop}}" aria-label="{{tb_stop}}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12"/></svg></button>
-            <span class="tb-sep" aria-hidden="true"></span>
-            <label class="speed" title="{{tb_speed}}">
-              <input type="range" id="speed" min="0" max="1000" value="1000" aria-label="{{tb_speed}}">
-              <span id="speed-label">240000 s/m</span>
-            </label>
-            <span class="tb-sep" aria-hidden="true"></span>
-            <button type="button" class="tb line" id="btn-follow" title="{{tb_follow}}" aria-label="{{tb_follow}}" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5v19M2.5 12h19M12 2.5 9 5.5M12 2.5l3 3M12 21.5l-3-3M12 21.5l3-3M2.5 12l3-3M2.5 12l3 3M21.5 12l-3-3M21.5 12l-3 3"/></svg></button>
-            <div class="split" id="split">
-              <button type="button" class="tb" id="btn-play" title="{{tb_play}}" aria-label="{{tb_play}}" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5l12 7-12 7z"/></svg></button>
-              <button type="button" class="tb caret" id="btn-more" title="{{tb_more}}" aria-label="{{tb_more}}" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5h12L12 16z"/></svg></button>
-              <div class="menu" id="menu" role="menu" hidden>
-                <button type="button" role="menuitem" id="dl-all">{{dl_all}}</button>
-                <button type="button" role="menuitem" id="dl-range">{{dl_range}}</button>
+          <div class="controls" role="toolbar" aria-label="{{player_label}}">
+            <div class="ctl-side">
+              <label class="counter" title="{{stitch_label}}">
+                <input type="number" class="stitch-num" id="stitch" min="0" value="0" step="1" aria-label="{{stitch_label}}">
+                <span class="of" id="stitch-total">/ 0</span>
+              </label>
+            </div>
+            <div class="ctl-main">
+              <button type="button" class="ctl" id="btn-start" title="{{tb_start}}" aria-label="{{tb_start}}"><span class="msr" aria-hidden="true">skip_previous</span></button>
+              <button type="button" class="ctl" id="btn-prev" title="{{tb_prev_color}}" aria-label="{{tb_prev_color}}"><span class="msr" aria-hidden="true">fast_rewind</span></button>
+              <button type="button" class="ctl play" id="btn-play" title="{{tb_play}}" aria-label="{{tb_play}}" data-play="{{tb_play}}" data-pause="{{tb_pause}}"><span class="msr" aria-hidden="true">play_arrow</span></button>
+              <button type="button" class="ctl" id="btn-next" title="{{tb_next_color}}" aria-label="{{tb_next_color}}"><span class="msr" aria-hidden="true">fast_forward</span></button>
+              <button type="button" class="ctl" id="btn-end" title="{{tb_end}}" aria-label="{{tb_end}}"><span class="msr" aria-hidden="true">skip_next</span></button>
+            </div>
+            <div class="ctl-side end">
+              <label class="speed" title="{{tb_speed}}">
+                <span class="msr" aria-hidden="true">speed</span>
+                <input type="range" id="speed" min="0" max="1000" value="1000" aria-label="{{tb_speed}}">
+                <span id="speed-label">240000 s/m</span>
+              </label>
+              <button type="button" class="ctl" id="btn-follow" title="{{tb_follow}}" aria-label="{{tb_follow}}" aria-pressed="false"><span class="msr" aria-hidden="true">my_location</span></button>
+              <div class="dl" id="split">
+                <button type="button" class="ctl dl-btn" id="btn-more" title="{{tb_download}}" aria-label="{{tb_download}}" aria-haspopup="menu" aria-expanded="false"><span class="msr" aria-hidden="true">download</span></button>
+                <div class="menu" id="menu" role="menu" hidden>
+                  <p class="menu-title">{{tb_download}}</p>
+                  <button type="button" role="menuitem" id="dl-all"><span class="msr" aria-hidden="true">movie</span><span><strong>{{dl_all}}</strong><small>{{dl_all_hint}}</small></span></button>
+                  <button type="button" role="menuitem" id="dl-range"><span class="msr" aria-hidden="true">content_cut</span><span><strong>{{dl_range}}</strong><small>{{dl_range_hint}}</small></span></button>
+                </div>
               </div>
             </div>
           </div>

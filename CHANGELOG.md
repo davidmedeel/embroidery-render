@@ -6,6 +6,33 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-18
+
+### Changed
+
+- Thread width 0.4 → 0.45 mm (`thread_width`, also in `presets/calibrated.toml`). Rows of open
+  tatami fills left about 9 % of bare fabric between them, which showed as light hatching,
+  strongest in small images and videos. Real thread flattens and closes those gaps, as in
+  Wilcom's images; running stitches also read as a slightly fuller cord.
+- More connectors are hidden when rendering (they still show in view mode):
+  - the last pass of a satin that carries straight on to the next letter. It is parallel to
+    the satin rows and about as long, but it does not turn back like them;
+  - connectors up to 6 mm long (was 4 mm);
+  - connectors that enter the next object at the corner of a satin, where its following passes
+    are a row spacing away (search radius 0.35 → 0.6 mm).
+- Web video player redesigned: centred transport with a single play/pause button, colour
+  timeline with round playhead and range handles, modern speed slider, and a download button
+  that offers the whole design or the marked range. Icons are Google's Material Symbols.
+
+### Fixed
+
+- Web demo: the PNG preview and the video looked hatched and streaky (the downloaded PNG was
+  fine). The browser shrank them in a way that turned fine stitch detail into moiré. The PNG
+  preview is now reduced with Lanczos in the worker, and the video is drawn at its on-screen
+  size with high-quality smoothing (downloads still record the full resolution).
+- Web video player: the play button in the middle of the toolbar played backwards, so at the
+  start it seemed to do nothing. Play and pause are now one button.
+
 ## [1.4.2] - 2026-12-18
 
 ### Changed

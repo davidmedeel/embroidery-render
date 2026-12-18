@@ -80,13 +80,13 @@ CONNECTOR_COVER_MM = 0.25
 CONNECTOR_COVER_INSET_MM = 0.2
 
 # --- Puentes cortos entre objetos del mismo color (ver `_bridges`) ------------
-BRIDGE_LEN_MM = (0.5, 4.0)
+BRIDGE_LEN_MM = (0.5, 6.0)
 BRIDGE_STEP_MM = 0.1
 # Las demás puntadas se buscan con muestras más espaciadas (se miden luego sobre el segmento).
 BRIDGE_TREE_STEP_MM = 0.2
-# Un punto queda al aire si ninguna otra puntada de su color (salvo las vecinas) pasa a menos
-# de `CONNECTOR_COVER_MM` de él; las muestras se buscan en este radio.
-BRIDGE_SEARCH_MM = 0.35
+# Radio en el que se buscan las puntadas que rodean cada extremo (ver `BRIDGE_END_STITCHES`).
+# Al entrar por la esquina de un satén, las pasadas siguientes quedan a una fila (~0,5 mm).
+BRIDGE_SEARCH_MM = 0.6
 BRIDGE_END_SKIP_MM = 0.1
 BRIDGE_MIN_BARE_MM = 0.3
 BRIDGE_MIN_BARE_FRAC = 0.25
@@ -599,11 +599,16 @@ def _bridges(
     k = np.arange(2, n - 2)
     nxt = cont[k] & cont[k + 1]
     regular = nxt & (_turn_deg(d[k - 1], d[k + 1]) > 150.0)
+    zigzag = _zigzag(k, d, cont)
     for o in (k - 2, k + 2):
         t = _turn_deg(d[k], d[o])
         ratio = length[o] / np.maximum(length[k], 1e-9)
         regular |= (
-            (block[o] == block[k]) & ((t < 25.0) | (t > 155.0)) & (ratio > 0.67) & (ratio < 1.5)
+            zigzag
+            & (block[o] == block[k])
+            & ((t < 25.0) | (t > 155.0))
+            & (ratio > 0.67)
+            & (ratio < 1.5)
         )
     maybe = np.zeros(n, bool)
     maybe[k] = ~regular & cont[k] & (length[k] >= lo_len) & (length[k] <= hi_len)
@@ -654,6 +659,24 @@ def _bridges(
     return out
 
 
+def _zigzag(
+    k: NDArray[np.int64], d: NDArray[np.float64], cont: NDArray[np.bool_]
+) -> NDArray[np.bool_]:
+    """Las puntadas `k` siguen el vaivén de una fila: no continúan en línea recta (menos de
+    `BRIDGE_COLLINEAR_DEG`) la anterior ni la siguiente.
+
+    En un satén o un relleno en zigzag cada puntada vuelve hacia atrás. La que sale del último
+    pase siguiendo recta hasta el objeto siguiente ya no es del satén, aunque sea paralela y
+    de longitud parecida a sus filas.
+    """
+    n = d.shape[0]
+    prev = np.clip(k - 1, 0, n - 1)
+    nxt = np.clip(k + 1, 0, n - 1)
+    straight_in = cont[k] & (k > 0) & (_turn_deg(d[prev], d[k]) < BRIDGE_COLLINEAR_DEG)
+    straight_out = cont[nxt] & (k < n - 1) & (_turn_deg(d[k], d[nxt]) < BRIDGE_COLLINEAR_DEG)
+    return np.asarray(~(straight_in | straight_out))
+
+
 def _end_inside(
     tree: cKDTree,
     sid: NDArray[np.int64],
@@ -690,8 +713,9 @@ def _in_pattern(
     # Vuelta de una fila: la anterior y la siguiente van en sentido opuesto.
     if 0 < c < n - 1 and cont[c] and cont[c + 1] and turn(c - 1, c + 1) > 150.0:
         return True
+    zigzag = bool(_zigzag(np.asarray([c], np.int64), d, cont)[0]) if 0 < c < n - 1 else True
     for o in (c - 2, c + 2):
-        if 0 <= o < n and block[o] == block[c]:
+        if zigzag and 0 <= o < n and block[o] == block[c]:
             t = turn(c, o)
             if (t < 25.0 or t > 155.0) and 0.67 < length[o] / length[c] < 1.5:
                 return True

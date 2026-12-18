@@ -107,4 +107,4 @@ El `Dockerfile` levanta el mismo servicio y lee el puerto de `$PORT`: se desplie
 
 ## Cambios
 
-Ver [CHANGELOG.md](CHANGELOG.md) (en inglés). Versión actual: **1.4.2**.
+Ver [CHANGELOG.md](CHANGELOG.md) (en inglés). Versión actual: **1.5.0**.

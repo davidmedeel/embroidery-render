@@ -601,6 +601,34 @@ def test_short_bridge_between_satin_columns_is_hidden() -> None:
     )
 
 
+def test_bridge_leaving_a_satin_in_line_with_its_rows_is_hidden() -> None:
+    """La última pasada de un satén de filas horizontales sigue recta hasta la letra siguiente.
+
+    Es paralela a las filas y de longitud parecida, pero no vuelve atrás como ellas: es un
+    conector. Entra por la esquina del satén siguiente, a una separación de fila de su segunda
+    pasada.
+    """
+    import pyembroidery
+
+    p = pyembroidery.EmbPattern()
+    p.add_thread("#ffffff")
+    for i in range(32):  # letra A: satén de 4 mm de ancho, 0,3 mm entre pasadas
+        p.add_stitch_absolute(pyembroidery.STITCH, 0 if i % 2 == 0 else 40, i * 1.5)
+    p.add_stitch_absolute(pyembroidery.STITCH, 70, 46.5)  # conector de 3 mm, en línea
+    for i in range(1, 31):  # letra B, desde su esquina
+        p.add_stitch_absolute(pyembroidery.STITCH, 110 if i % 2 == 1 else 70, 46.5 - i * 1.5)
+    p.add_command(pyembroidery.END)
+    view = extract_stitches(p, show_travel=True)
+    render = extract_stitches(p)
+    bridge = (np.abs(view.lengths - 3.0) < 0.01) & (np.abs(view.p0[:, 0] - 4.0) < 0.01)
+    assert int(bridge.sum()) == 1
+    assert render.count == view.count - 1
+    # Las filas de los dos satenes, también horizontales, se conservan.
+    assert int((np.abs(render.lengths - 4.0) < 0.05).sum()) == int(
+        (np.abs(view.lengths - 4.0) < 0.05).sum()
+    )
+
+
 def test_cli_boolean_flag(tmp_path: Path, pattern_files: Files) -> None:
     out = tmp_path / "view.png"
     assert (

@@ -256,6 +256,23 @@ en los bordes de las columnas). Resultado: Jurassic 12,1, Evangelion 8,6, barra 
 y no lo causaba la torsión: es el reflejo de puntadas de ida y vuelta casi superpuestas, que
 ahora queda más suave con el surco atenuado.
 
+## Grosor del hilo y conectores (1.5.0)
+
+- **Grosor del hilo 0,45 mm.** En el tatami abierto (Evangelion, Jurassic) las filas dejaban un
+  9 % de tela a la vista con 0,40 mm (cobertura media 0,91 a cualquier resolución). Se veía como
+  un rayado claro, muy marcado en imágenes pequeñas y en el vídeo. Con 0,45 mm la cobertura sube
+  a 0,95 y el tatami se parece al de Wilcom. Con 0,50 mm el satén y el pespunte quedaban
+  demasiado gruesos.
+- **Conector en línea con el satén.** Las letras de WARNING acaban con una pasada horizontal y
+  la puntada siguiente sigue recta hasta la letra de al lado. Es paralela a las filas y de
+  longitud parecida, así que pasaba por una fila del satén. Ahora una puntada que sigue en línea
+  (menos de 20°) a su anterior o a su siguiente no cuenta como fila (`_zigzag`).
+- **Entrada por la esquina de un satén.** El extremo de un conector cae en la esquina del satén
+  siguiente; su segunda y tercera pasada quedan a ~0,5 mm. El radio para comprobar que cada
+  extremo está dentro de un objeto sube de 0,35 a 0,6 mm.
+- Revisadas una a una las puntadas que se ocultan de más en 19 diseños de prueba: todas
+  conectan dos objetos del mismo color.
+
 ## Decisiones para no sobreajustar
 
 - El optimizador tiende a adelgazar el hilo (0,31–0,35 mm): sube el SSIM, pero los bordes de las

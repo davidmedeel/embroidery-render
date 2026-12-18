@@ -45,7 +45,7 @@ class RenderOptions:
     supersample: int = _opt(2, "Factor de resolución interna (1 a 4).", kind=int)
 
     # --- Hilo -------------------------------------------------------------------
-    thread_width: float = _opt(0.4, "Ancho del hilo en mm.")
+    thread_width: float = _opt(0.45, "Ancho del hilo en mm.")
     thread_height: float = _opt(
         0.5, "Altura del hilo relativa a su ancho (0.5 = sección circular).", cli=False
     )
