@@ -156,7 +156,7 @@ def shade_gbuffer(
 
     t = time.perf_counter()
     lengths = stitches.lengths
-    pack_threads(gb, lengths, options.packing)
+    pack_threads(gb, lengths, options.packing, stitches.turn)
     t = lap("empaquetado", t)
 
     grad = shading.relief_gradient(gb, options)

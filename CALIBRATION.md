@@ -305,6 +305,25 @@ ahora queda más suave con el surco atenuado.
 - Revisión: en 20 diseños, las puntadas nuevas que se ocultan quedan bajo otros objetos (no
   cambian la imagen), salvo las dos de cada ojo de Spider Man Mask v2.
 
+## Traslados bajo la letra siguiente (1.5.3)
+
+- **Maruchan Instant Lunch.** Las líneas finas de las letras («Maruchan», la s-t de «Instant», la
+  n-c de «Lunch») tenían dos causas, y ninguna era un remate:
+  - el traslado de pespunte de una letra a la siguiente (5-8 puntadas, unos 5 mm) va por debajo
+    del satén de la letra siguiente. Su relieve marcaba una línea, y el trocito de 0,4-0,5 mm
+    que cruza el hueco entre letras se veía como un conector;
+  - la última fila de un tramo de satén, encima de otro tramo del mismo color, asoma casi
+    entera. Con el empaquetado se sombreaba como un cilindro completo y su borde oscuro dibujaba
+    una línea que cruza la letra.
+- **Traslados.** Se ocultan las puntadas de un tramo de pespunte entre dos zigzags (10 mm como
+  mucho, `BURIED_RUN_MM`) que tapan puntadas posteriores de su color, si lo cruzan o son filas de
+  satén (que vuelven hacia atrás al entrar y al salir). Lo que queda al aire se oculta también si
+  mide 1 mm o menos. En 21 diseños se ocultan entre 16 y 1.350 puntadas; las que no quedaban
+  tapadas (23) están dentro de un relleno o satén de su color.
+- **Última fila.** En las filas de satén el cilindro se limita a 0,4 de semiancho
+  (`PACK_ROW_HALF`). Con 0,6 seguía viéndose una línea en la «u»; sin límite, todas. En las
+  puntas en abanico (los hilos sueltos de eva o spider2) quedan algo más planos.
+
 ## Decisiones para no sobreajustar
 
 - El optimizador tiende a adelgazar el hilo (0,31–0,35 mm): sube el SSIM, pero los bordes de las

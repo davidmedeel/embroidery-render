@@ -420,11 +420,20 @@ def _raster_scalar(  # pragma: no cover - se ejecuta compilada por numba
 PACK_NODES = 6
 PACK_MIN_HALF = 0.12
 PACK_FLATTEN = 1.0
+# Fila de satén que asoma casi entera (la última de un tramo, encima de otro tramo del mismo
+# color): su cilindro se limita a este semiancho (unidades de v), como el de sus vecinas. Si no,
+# su borde, inclinado del todo, se ve como una línea oscura que cruza la letra.
+PACK_ROW_HALF = 0.4
 # Una distribución uniforme en [c − h, c + h] tiene desviación típica h / sqrt(3).
 _UNIFORM_STD_TO_HALF = math.sqrt(3.0)
 
 
-def pack_threads(gb: GBuffer, lengths_mm: NDArray[np.float32], packing: float) -> None:
+def pack_threads(
+    gb: GBuffer,
+    lengths_mm: NDArray[np.float32],
+    packing: float,
+    turn: NDArray[np.float32] | None = None,
+) -> None:
     """Recentra `v` sobre la franja visible de cada hilo (modifica `gb.v`).
 
     En un satén denso cada puntada queda tapada en buena parte por la siguiente
@@ -478,6 +487,11 @@ def pack_threads(gb: GBuffer, lengths_mm: NDArray[np.float32], packing: float) -
     else:
         scale = half**exponent
         packed = np.clip((v - c) / (scale[k0] * w0 + scale[k0 + 1] * w1), -1.0, 1.0)
+    if turn is not None:
+        # Filas de satén (el hilo da la vuelta en los dos extremos): cilindro limitado.
+        row = np.clip(turn.min(axis=1), 0.0, 1.0).astype(np.float64)[ids]
+        limit = np.minimum(1.0, PACK_ROW_HALF / np.maximum(h, 1e-6))
+        packed = packed * (1.0 - row + row * limit)
     # Posición normalizada en la franja visible (para el surco entre hilos).
     strip = np.abs(v)
     strip += packing * (np.clip(np.abs(v - c) / h, 0.0, 1.0) - strip)

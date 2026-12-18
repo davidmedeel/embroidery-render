@@ -105,6 +105,20 @@ BRIDGE_MATCH_MM = 0.85
 BRIDGE_ROW_MM = 0.5
 BRIDGE_PARALLEL_COS = math.cos(math.radians(25.0))
 
+# --- Traslados por debajo del objeto siguiente (ver `_buried_travel`) ----------
+# Tramo de pespunte entre dos objetos en zigzag (satén, relleno) de como mucho esta longitud.
+BURIED_RUN_MM = 10.0
+# Una muestra está tapada si una puntada posterior de su color pasa a menos de esto.
+BURIED_COVER_MM = 0.3
+BURIED_STEP_MM = 0.1
+# Una puntada del tramo está tapada si lo están al menos esta fracción de sus muestras.
+BURIED_FRACTION = 0.9
+# Lo que queda al aire del tramo (el cruce del hueco entre letras) se oculta también si mide
+# como mucho `BURIED_STUB_MM` y el resto, tapado, al menos `BURIED_MIN_MM`.
+BURIED_STUB_MM = 1.0
+BURIED_MIN_MM = 1.0
+BURIED_NEIGHBOURS = 48
+
 # Giro asignado a un extremo de puntada sin puntada contigua (ver `_turn_factors`).
 FREE_END_TURN = 1.0
 
@@ -736,6 +750,80 @@ def _next_covered(
     return out
 
 
+def _buried_travel(
+    p0: NDArray[np.float64],
+    p1: NDArray[np.float64],
+    idx: NDArray[np.int64],
+    block: NDArray[np.int64],
+    hidden: NDArray[np.bool_],
+) -> NDArray[np.bool_]:
+    """Traslados entre dos objetos del mismo color que pasan por debajo de lo que se borda
+    después.
+
+    Al acabar un satén o un relleno la máquina va al comienzo del objeto siguiente con unas
+    pocas puntadas de pespunte (`BURIED_RUN_MM` como mucho) que quedan debajo de ese objeto. En
+    la máquina no se ven, pero aquí se pintan bajo el satén y el relieve dibuja una línea; y el
+    trocito que cruza el hueco entre letras queda al aire. Se ocultan las puntadas del tramo
+    que tapan puntadas posteriores de su color que las cruzan o son filas de satén; si lo que
+    queda al aire mide como mucho `BURIED_STUB_MM`, también.
+    """
+    n = idx.size
+    out = np.zeros(n, bool)
+    if n < 5:
+        return out
+    d = p1 - p0
+    length = np.hypot(d[:, 0], d[:, 1])
+    unit = d / np.maximum(length, 1e-9)[:, None]
+    cont = np.r_[False, idx[1:] == idx[:-1] + 1]
+    back = cont[1:] & (_turn_deg(d[:-1], d[1:]) > BRIDGE_REVERSE_DEG)
+    rev_in = np.r_[False, back]
+    rev_out = np.r_[back, False]
+    rev = rev_in | rev_out
+    # Fila de un zigzag: vuelve hacia atrás al entrar y al salir.
+    row = rev_in & rev_out
+    # Tramos: puntadas seguidas que no vuelven hacia atrás, entre dos zigzags.
+    starts = np.nonzero(np.r_[False, ~rev[1:] & cont[1:] & rev[:-1]])[0]
+    stops = np.nonzero(rev | ~cont)[0]
+    if starts.size == 0 or stops.size == 0:
+        return out
+    pos = np.searchsorted(stops, starts + 1)
+    valid = pos < stops.size
+    starts, stop = starts[valid], stops[pos[valid]]
+    ends = stop - 1
+    cum = np.r_[0.0, np.cumsum(length)]
+    valid = rev[stop] & cont[stop] & (cum[ends + 1] - cum[starts] <= BURIED_RUN_MM)
+    starts, ends = starts[valid], ends[valid]
+    if starts.size == 0:
+        return out
+    member = np.repeat(np.arange(starts.size), ends - starts + 1)
+    cand = np.concatenate([np.arange(a, b + 1) for a, b in zip(starts, ends, strict=True)])
+    covered = np.zeros(cand.size, bool)
+    for b in np.unique(block[cand]):
+        sel = np.nonzero(block[cand] == b)[0]
+        ids = np.nonzero((block == b) & ~hidden)[0]
+        if ids.size == 0:
+            continue
+        pts, sid, _ = _bridge_samples(p0, p1, ids, BRIDGE_TREE_STEP_MM)
+        tree = cKDTree(pts)
+        q, own, _ = _bridge_samples(p0, p1, cand[sel], BURIED_STEP_MM)
+        dist, nb = tree.query(q, k=BURIED_NEIGHBOURS, distance_upper_bound=BURIED_COVER_MM)
+        found = np.isfinite(dist)
+        who = sid[np.minimum(nb, sid.size - 1)]
+        # Posición de cada muestra en `cand` (las candidatas de un bloque van en orden).
+        local = np.searchsorted(cand[sel], own)
+        run_end = ends[member[sel[local]]]
+        cos = np.abs((unit[who] * unit[own][:, None, :]).sum(axis=-1))
+        over = found & (who > run_end[:, None] + 1) & (row[who] | (cos < BRIDGE_PARALLEL_COS))
+        hit = over.any(axis=1)
+        frac = np.bincount(local, hit, sel.size) / np.maximum(np.bincount(local, None, sel.size), 1)
+        covered[sel] = frac >= BURIED_FRACTION
+    hid_mm = np.bincount(member, length[cand] * covered, starts.size)
+    bare_mm = np.bincount(member, length[cand] * ~covered, starts.size)
+    whole = (hid_mm >= BURIED_MIN_MM) & (bare_mm <= BURIED_STUB_MM)
+    out[cand[covered | whole[member]]] = True
+    return out
+
+
 def _zigzag(
     k: NDArray[np.int64], d: NDArray[np.float64], cont: NDArray[np.bool_]
 ) -> NDArray[np.bool_]:
@@ -933,6 +1021,7 @@ def extract_stitches(
         travel = _travel_mask(idx, p0, p1, auto_trim_mm) | _jump_tails(cmd, xy, idx)
         travel |= _connectors(p0, p1, idx, block[idx])
         travel |= _bridges(p0, p1, idx, block[idx], travel)
+        travel |= _buried_travel(p0, p1, idx, block[idx], travel)
         idx, p0, p1 = idx[~travel], p0[~travel], p1[~travel]
     if idx.size == 0:
         raise EmbroideryError("El diseño no tiene puntadas visibles (solo saltos o cortes).")

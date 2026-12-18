@@ -598,7 +598,11 @@ def test_short_bridge_between_satin_columns_is_hidden() -> None:
     render = extract_stitches(p)
     bridge = (np.abs(view.lengths - 1.5) < 0.01) & (np.abs(view.p0[:, 1] - 3.0) < 0.01)
     assert int(bridge.sum()) == 1
-    assert render.count == view.count - 1
+    # Se oculta el puente y, como mucho, el remate en triángulo que tapa la columna B.
+    kept = {(round(float(a[0]), 2), round(float(a[1]), 2)) for a in render.p0}
+    gone = [a for a in view.p0 if (round(float(a[0]), 2), round(float(a[1]), 2)) not in kept]
+    assert 1 <= len(gone) <= 3
+    assert all(float(a[0]) >= 3.0 - 1e-6 for a in gone)
     assert not bool(
         ((np.abs(render.lengths - 1.5) < 0.01) & (np.abs(render.p0[:, 1] - 3.0) < 0.01)).any()
     )
@@ -663,6 +667,65 @@ def test_bridge_in_several_stitches_into_a_covered_travel_is_hidden() -> None:
     assert all((round(float(a[0]), 2), round(float(a[1]), 2)) not in kept for a in view.p0[chain])
     bare = extract_stitches(_satin_then_travel(False))
     assert bare.count == extract_stitches(_satin_then_travel(False), show_travel=True).count
+
+
+def _letters_with_travel(cover: bool) -> Any:
+    """Satén A, un traslado de pespunte que cruza un hueco de 0,5 mm y sigue 3 mm por debajo de
+    donde (si `cover`) se borda luego el satén B, como entre dos letras."""
+    import pyembroidery
+
+    p = pyembroidery.EmbPattern()
+    p.add_thread("#e08020")
+    for i in range(21):  # satén A: filas horizontales de 3 mm, x 0..30, acaba en (0, 60)
+        p.add_stitch_absolute(pyembroidery.STITCH, 30 if i % 2 == 0 else 0, i * 3)
+    p.add_stitch_absolute(pyembroidery.STITCH, 0, 60)
+    for x in (-5, -15, -25, -35):  # traslado: 0,5 mm sobre la tela y 3 mm por debajo de B
+        p.add_stitch_absolute(pyembroidery.STITCH, x, 60)
+    p.add_stitch_absolute(pyembroidery.STITCH, -35, 20)
+    if cover:
+        for i in range(25):  # satén B: filas horizontales de 3 mm, x -35..-5, sobre el traslado
+            p.add_stitch_absolute(pyembroidery.STITCH, -5 if i % 2 == 0 else -35, 20 + i * 3)
+    p.add_command(pyembroidery.END)
+    return p
+
+
+def test_travel_buried_under_the_next_letter_is_hidden() -> None:
+    """El traslado entre dos letras del mismo color va por debajo de la letra siguiente: se
+    oculta entero, también el trocito que cruza el hueco. Sin la letra encima se conserva."""
+    view = extract_stitches(_letters_with_travel(True), show_travel=True)
+    render = extract_stitches(_letters_with_travel(True))
+    travel = (np.abs(view.p0[:, 1] - 6.0) < 1e-3) & (np.abs(view.p1[:, 1] - 6.0) < 1e-3)
+    travel &= view.p1[:, 0] < -0.1
+    assert int(travel.sum()) == 4
+    kept = {
+        (round(float(a[0]), 2), round(float(a[1]), 2), round(float(b[0]), 2))
+        for a, b in zip(render.p0, render.p1, strict=True)
+    }
+    for a, b in zip(view.p0[travel], view.p1[travel], strict=True):
+        key = (round(float(a[0]), 2), round(float(a[1]), 2), round(float(b[0]), 2))
+        assert key not in kept
+    bare = _letters_with_travel(False)
+    assert extract_stitches(bare).count == extract_stitches(bare, show_travel=True).count
+
+
+def test_wide_satin_row_cylinder_is_limited() -> None:
+    """La fila de satén que asoma entera no se sombrea como un cilindro completo."""
+    gb = geo.GBuffer(
+        color=np.zeros((1, 3, 3), np.float32),
+        height=np.zeros((1, 3), np.float32),
+        tangent=np.tile(np.asarray([1.0, 0.0], np.float32), (1, 3, 1)),
+        u_mm=np.full((1, 3), 1.0, np.float32),
+        v=np.asarray([[-0.9, 0.0, 0.9]], np.float32),
+        alpha=np.ones((1, 3), np.float32),
+        stitch_id=np.zeros((1, 3), np.int32),
+        px_per_mm=10.0,
+    )
+    lengths = np.asarray([2.0], np.float32)
+    plain = geo.GBuffer(**{**gb.__dict__, "v": gb.v.copy()})
+    geo.pack_threads(plain, lengths, 1.0, np.asarray([[0.0, 0.0]], np.float32))
+    geo.pack_threads(gb, lengths, 1.0, np.asarray([[1.0, 1.0]], np.float32))
+    assert float(np.abs(gb.v).max()) <= 0.5
+    assert float(np.abs(plain.v).max()) > 0.8
 
 
 def test_cli_boolean_flag(tmp_path: Path, pattern_files: Files) -> None:

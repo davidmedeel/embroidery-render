@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.5.3] - 2026-12-18
+
+### Fixed
+
+- The travel run between two objects of the same colour is hidden when rendering if it goes
+  under the next object. Example: lettering where the machine ends one letter and runs a few
+  stitches under the next one. Drawn under the satin, the run left a ridge that read as a thin
+  line, and the short piece that crosses the gap between letters showed as a connector.
+  - A run is up to 10 mm of running stitches between two zigzag objects (satin, fill). Each of
+    its stitches is hidden if later stitches of its colour cover it, crossing it or as satin
+    rows. If what stays uncovered is 1 mm or less, it is hidden too.
+  - Runs that later stitches do not cover are kept.
+- The last row of a satin section that sits on another section of the same colour no longer
+  shows as a dark line across the letter. That row is almost fully visible and was shaded as a
+  full round thread; its curvature is now limited like that of its neighbours.
+
 ## [1.5.2] - 2026-12-18
 
 ### Fixed
