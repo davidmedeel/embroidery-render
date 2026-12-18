@@ -6,6 +6,24 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.5.4] - 2026-12-18
+
+### Fixed
+
+- Tiny holes inside the embroidery are closed. In a fill, the stitch ends taper and leave
+  holes under 0.25 mm between rows, lined up in a diagonal (the tatami pattern). They were
+  transparent, so on a light background (the web page, the grey of the video) they showed as
+  white stripes across the fill, while a dark image viewer hid them. They are now filled with
+  the colour of the nearest thread, in shadow. Wider gaps (between letters, inside a shape)
+  stay transparent.
+- A connector that enters the next satin parallel to its rows is hidden. Example: the stitch
+  from the bar of the T to the stem of the H in small lettering. It looked like a row of the
+  next satin; a real row now needs rows on both sides or, if it is the first or last one, one
+  end a single pass from the next row.
+- The web preview is shown at its exact size (one image pixel per screen pixel). With Windows
+  display scaling or the height limit, the browser scaled it again and fine stitch detail
+  turned into stripes that were not in the downloaded PNG.
+
 ## [1.5.3] - 2026-12-18
 
 ### Fixed

@@ -904,13 +904,32 @@ def _in_pattern(
     while hi - c < 3 and hi + 1 < n and cont[hi + 1] and turn(hi, hi + 1) < BRIDGE_COLLINEAR_DEG:
         hi += 1
     first, last = p0[lo], p1[hi]
-    for o in (lo - 3, lo - 2, lo - 1, hi + 1, hi + 2, hi + 3):
-        if 0 <= o < n and block[o] == block[c]:
-            same = max(np.hypot(*(p0[o] - first)), np.hypot(*(p1[o] - last)))
-            flipped = max(np.hypot(*(p0[o] - last)), np.hypot(*(p1[o] - first)))
-            if min(same, flipped) < BRIDGE_MATCH_MM:
-                return True
-    return False
+
+    def matches(others: tuple[int, ...]) -> tuple[float, bool]:
+        """Extremo más cercano de las que se parecen y si alguna no es fila de un zigzag."""
+        best, line = math.inf, False
+        for o in others:
+            if 0 <= o < n and block[o] == block[c]:
+                a = (np.hypot(*(p0[o] - first)), np.hypot(*(p1[o] - last)))
+                b = (np.hypot(*(p0[o] - last)), np.hypot(*(p1[o] - first)))
+                ends = a if max(a) <= max(b) else b
+                if max(ends) < BRIDGE_MATCH_MM:
+                    best = min(best, float(min(ends)))
+                    line |= not (
+                        0 < o < n - 1 and bool(_zigzag(np.asarray([o], np.int64), d, cont)[0])
+                    )
+        return best, line
+
+    before, line_b = matches((lo - 3, lo - 2, lo - 1))
+    after, line_a = matches((hi + 1, hi + 2, hi + 3))
+    # Una puntada suelta que solo se parece de lejos a las filas de un zigzag de un lado es la
+    # que entra en él (o sale de él). Una fila de verdad tiene filas a los dos lados o, si es la
+    # primera o la última, al menos un extremo a una pasada de la fila vecina (`BRIDGE_ROW_MM`).
+    # Si se parece a un pespunte (la vuelta de un contorno de doble pasada), basta un lado.
+    if lo == hi and not (line_b or line_a):
+        both = before < math.inf and after < math.inf
+        return both or min(before, after) < BRIDGE_ROW_MM
+    return min(before, after) < math.inf
 
 
 def _travel_mask(

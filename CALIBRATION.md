@@ -324,6 +324,25 @@ ahora queda más suave con el surco atenuado.
   (`PACK_ROW_HALF`). Con 0,6 seguía viéndose una línea en la «u»; sin límite, todas. En las
   puntas en abanico (los hilos sueltos de eva o spider2) quedan algo más planos.
 
+## Agujeros del relleno y puentes paralelos (1.5.4)
+
+- **Evangelion Warning.** En la web el relleno negro salía con rayas blancas en diagonal y el PNG
+  descargado no, aunque eran el mismo archivo. Eran agujeros del tatami (los extremos afinados
+  de las puntadas, 0,1-0,2 mm) transparentes en el PNG: se ve lo que haya detrás, el fondo claro
+  de la web o el gris del vídeo, y el visor oscuro los escondía. Se cierran los huecos de hasta
+  0,25 mm (`PINHOLE_MM`) con el color del hilo más cercano en sombra (`PINHOLE_SHADE` 0,3). Con
+  la media del color de alrededor se colaba el rojo de las letras en el negro.
+- **T-H de «THIRD».** El puente de 1,3 mm se tomaba por una fila de un satén partido: la primera
+  fila de la H tiene los dos extremos a 0,72 y 0,82 mm de los suyos (límite 0,85). Una fila de
+  verdad se parece a las de los dos lados; si es la primera o la última, un extremo queda a una
+  pasada (0,5 mm). Probado antes:
+  - el límite proporcional a la longitud ocultaba puntas de espigas (car1, jurassic);
+  - exigir los dos lados sin más cortaba contornos de doble pasada y la telaraña de Spider,
+    por eso solo se aplica cuando lo que se parece son filas de zigzag;
+  - la última fila de la ceja de Tanjiro está a 0,81 mm, como el puente, pero con un extremo a
+    0,45 mm.
+- Revisión: en 22 diseños el único cambio visible es el puente T-H (y uno diminuto en Jurassic).
+
 ## Decisiones para no sobreajustar
 
 - El optimizador tiende a adelgazar el hilo (0,31–0,35 mm): sube el SSIM, pero los bordes de las

@@ -232,7 +232,18 @@ async function render() {
     lastPreviewUrl = res.preview && res.preview.length
       ? URL.createObjectURL(new Blob([res.preview], { type: "image/png" }))
       : null;
-    $("preview").src = lastPreviewUrl || lastUrl;
+    // La copia reducida se muestra a escala exacta (un píxel suyo = un píxel de pantalla): si el
+    // navegador la volviera a escalar (zoom de Windows al 125 %, límite de altura) reaparecerían
+    // las rayas.
+    const img = $("preview");
+    img.style.width = "";
+    img.onload = () => {
+      if (!lastPreviewUrl) return;
+      const dpr = window.devicePixelRatio || 1;
+      img.style.width = `${img.naturalWidth / dpr}px`;
+      img.style.maxHeight = "none";
+    };
+    img.src = lastPreviewUrl || lastUrl;
     const dl = $("download");
     dl.href = lastUrl;
     dl.download = current.name.replace(/\.[^.]+$/, "") + ".png";

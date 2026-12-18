@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "embroidery-render"
-version = "1.5.3"
+version = "1.5.4"
 description = "Photorealistic CPU renderer for machine embroidery files (PES, DST, JEF, EXP) to PNG and stitch-out video"
 readme = "README.md"
 license = { text = "MIT" }

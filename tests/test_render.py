@@ -728,6 +728,53 @@ def test_wide_satin_row_cylinder_is_limited() -> None:
     assert float(np.abs(plain.v).max()) > 0.8
 
 
+def test_pinholes_inside_embroidery_are_closed() -> None:
+    """Los agujeros diminutos entre puntadas se cierran con el hilo en sombra; los huecos
+    anchos (entre letras) siguen transparentes."""
+    from embroidery_renderer.renderer import PINHOLE_SHADE, close_pinholes
+
+    ppm = 40.0  # 0,25 mm = 10 px
+    alpha = np.ones((60, 120), np.float32)
+    alpha[20:40, 30:33] = 0.0  # hueco de 0,075 mm
+    alpha[20:40, 70:90] = 0.0  # hueco de 0,5 mm
+    rgb = np.full((60, 120, 3), 0.5, np.float32)
+    close_pinholes(rgb, alpha, ppm)
+    assert float(alpha[20:40, 30:33].min()) == 1.0
+    assert np.allclose(rgb[30, 31], 0.5 * PINHOLE_SHADE)
+    assert float(alpha[25:35, 75:85].max()) == 0.0
+
+
+def _bridge_into_rows() -> Any:
+    """Final de la T y comienzo de la H de «THIRD» (Evangelion Warning): el palo de la T, la
+    barra en filas verticales de 0,8 mm, un puente de 1,3 mm y el palo de la H en filas
+    horizontales; la primera queda a 0,7-0,8 mm de los extremos del puente."""
+    import pyembroidery
+
+    pts = [(22, 34), (11, 30), (22, 30), (11, 25), (22, 25), (11, 21), (22, 21), (11, 16)]
+    pts += [(22, 16), (11, 12), (22, 12), (11, 8), (22, 8), (9, 6), (4, 2), (4, 10), (8, 2)]
+    pts += [(8, 10), (12, 2), (12, 10), (16, 2), (16, 10), (21, 2), (21, 10), (25, 2), (25, 10)]
+    pts += [(29, 2), (29, 10), (42, 8), (37, 4), (48, 4), (37, 8), (48, 8), (37, 13), (48, 13)]
+    pts += [(37, 17), (48, 17), (37, 21), (48, 21), (37, 25), (48, 25), (37, 29), (48, 29)]
+    p = pyembroidery.EmbPattern()
+    p.add_thread("#d03030")
+    for x, y in pts:
+        p.add_stitch_absolute(pyembroidery.STITCH, x, y)
+    p.add_command(pyembroidery.END)
+    return p
+
+
+def test_bridge_into_the_rows_of_the_next_satin_is_hidden() -> None:
+    """El puente se parece a las filas del satén siguiente pero no a las del anterior: no es
+    una fila, se oculta (la T y la H de «THIRD»)."""
+    view = extract_stitches(_bridge_into_rows(), show_travel=True)
+    render = extract_stitches(_bridge_into_rows())
+    bridge = (np.abs(view.p0[:, 0] - 2.9) < 1e-3) & (np.abs(view.p1[:, 0] - 4.2) < 1e-3)
+    assert int(bridge.sum()) == 1
+    assert not bool(
+        ((np.abs(render.p0[:, 0] - 2.9) < 1e-3) & (np.abs(render.p1[:, 0] - 4.2) < 1e-3)).any()
+    )
+
+
 def test_cli_boolean_flag(tmp_path: Path, pattern_files: Files) -> None:
     out = tmp_path / "view.png"
     assert (

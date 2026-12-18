@@ -206,6 +206,7 @@ def shade_gbuffer(
 
     # Composición: fondo -> sombra proyectada -> bordado (premultiplicado, lineal).
     alpha = gb.alpha
+    close_pinholes(rgb, alpha, gb.px_per_mm)
     bg = background.make_background(gb.shape, gb.px_per_mm, options, rng)
     premult = np.empty(gb.shape + (4,), np.float32)
     np.multiply(rgb, alpha[..., None], out=premult[..., :3])
@@ -227,6 +228,43 @@ def shade_gbuffer(
     image = Image.fromarray(out, "RGBA")
     lap("post", t)
     return image
+
+
+# Huecos que se cierran (mm de ancho como mucho, ver `close_pinholes`) y luz que les llega.
+PINHOLE_MM = 0.25
+PINHOLE_SHADE = 0.3
+
+
+def close_pinholes(rgb: NDArray[np.float32], alpha: NDArray[np.float32], px_per_mm: float) -> None:
+    """Cierra los huecos diminutos dentro del bordado (modifica `rgb` y `alpha`).
+
+    En un relleno, los extremos de las puntadas se afinan y entre filas quedan agujeros de
+    menos de `PINHOLE_MM` alineados en diagonal (el dibujo del tatami). En la tela no se ve el
+    fondo por ahí: hay hilo apretado en sombra. Aquí eran transparentes y, sobre un fondo claro,
+    se veían como rayas blancas. Se rellenan con el color del hilo de alrededor, en sombra
+    (`PINHOLE_SHADE`). Los huecos más anchos (entre letras, el interior de una «o») no cambian.
+    """
+    from scipy import ndimage
+
+    r = 0.5 * PINHOLE_MM * px_per_mm
+    if r < 0.5:
+        return
+    solid = alpha > 0.5
+    if not solid.any():
+        return
+    # Cierre morfológico con un disco de radio r: dilatar y erosionar con distancias. La primera
+    # da también el píxel de hilo más cercano, que presta su color al hueco.
+    dist, (iy, ix) = ndimage.distance_transform_edt(~solid, return_indices=True)
+    near = dist <= r
+    closed = near & ~(ndimage.distance_transform_edt(near) <= r)
+    ys, xs = np.nonzero(closed & (alpha < 1.0))
+    if ys.size == 0:
+        return
+    a = alpha[ys, xs]
+    add = 1.0 - a
+    col = rgb[iy[ys, xs], ix[ys, xs]] * np.float32(PINHOLE_SHADE)
+    rgb[ys, xs] = rgb[ys, xs] * a[:, None] + col * add[:, None]
+    alpha[ys, xs] = 1.0
 
 
 def render_pattern(pattern: Any, options: RenderOptions | None = None) -> Image.Image:
