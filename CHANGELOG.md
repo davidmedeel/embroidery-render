@@ -11,6 +11,10 @@ All notable changes to this project are documented here. The format follows
 - The online tools are now one site: PES to PNG, embroidery to video and a file converter (PES, DST,
   JEF, EXP, HUS, SEW and VP3). Its source is not part of this repository.
 
+### Removed
+
+- `web/` and `tools/build_web.py`, the source of the previous web demo.
+
 ## [1.6.0] - 2026-12-20
 
 ### Added

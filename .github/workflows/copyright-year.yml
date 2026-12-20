@@ -1,7 +1,6 @@
 name: Copyright year
 
 # On 1 January, update the "© YEAR" line of the READMEs to the new year.
-# The web demo updates its own year in the browser.
 on:
   schedule:
     - cron: "15 0 1 1 *"
