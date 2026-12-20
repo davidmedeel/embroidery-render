@@ -12,11 +12,11 @@ hilo y solo con CPU. Sin GPU, sin OpenGL y sin drivers: funciona en cualquier se
 *Mismo archivo PES: a la izquierda, la vista guardada desde **Wilcom e4**; a la derecha,
 **embroidery-render**. Abajo, la misma zona de cada uno ampliada al doble.*
 
-**[Pruébalo online](https://davidmedeel.github.io/embroidery-render/es/pes-a-png/)**: sube un PES, DST, JEF, EXP, HUS o SEW y descarga el PNG. Se ejecuta en tu navegador, el archivo no se sube a ningún servidor.
-**[Bordado a vídeo](https://davidmedeel.github.io/embroidery-render/es/bordado-a-video/)** reproduce el
+**[Pruébalo online](https://medelembroidery.com/es/tools/pes-a-png/)**: sube un PES, DST, JEF, EXP, HUS o SEW y descarga el PNG. Se ejecuta en tu navegador, el archivo no se sube a ningún servidor.
+**[Bordado a vídeo](https://medelembroidery.com/es/tools/bordado-a-video/)** reproduce el
 diseño puntada a puntada y lo descarga en MP4 o WebM.
-**[Conversor de bordados](https://davidmedeel.github.io/embroidery-render/es/conversor-de-bordados/)** pasa un archivo entre PES, DST, JEF, EXP, HUS,
-SEW y VP3.
+**[Conversor de bordados](https://medelembroidery.com/es/tools/conversor-de-bordados/)** pasa un archivo entre PES, DST, JEF, EXP, HUS,
+SEW y VP3. [Ver todas las herramientas](https://medelembroidery.com/es/tools/).
 
 [Read in English](README.md)
 
