@@ -14,10 +14,12 @@ No GPU, no OpenGL, no drivers: it runs on any server.
 *Same PES file: left, the preview saved from **Wilcom e4**; right, **embroidery-render**. Bottom row: the
 same region of each at 2× zoom.*
 
-**[Try it online](https://davidmedeel.github.io/embroidery-render/)**: drop a PES, DST, JEF, EXP, HUS or SEW file and download the PNG. It runs in your
+**[Try it online](https://davidmedeel.github.io/embroidery-render/pes-to-png/)**: drop a PES, DST, JEF, EXP, HUS or SEW file and download the PNG. It runs in your
 browser with [Pyodide](https://pyodide.org/), so the file is never uploaded.
-**[Embroidery to video](https://davidmedeel.github.io/embroidery-render/video/)** plays the
+**[Embroidery to video](https://davidmedeel.github.io/embroidery-render/embroidery-to-video/)** plays the
 design stitch by stitch and downloads it as MP4 or WebM.
+**[Embroidery converter](https://davidmedeel.github.io/embroidery-render/embroidery-converter/)** changes a file between PES, DST, JEF, EXP, HUS,
+SEW and VP3.
 
 [Leer en español](README.es.md)
 

@@ -1,40 +1,40 @@
-name: Web demo
+name: Web tools
+
+# Publishes the online tools to GitHub Pages. The built site is not in this repository: it is
+# attached to the draft release `web-tools`, and this workflow deploys it from there.
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
-
-permissions:
-  contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
   cancel-in-progress: true
 
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Build the site (wheel + demo design)
-        run: python tools/build_web.py
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: web
+permissions: {}
 
+jobs:
   deploy:
-    needs: build
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # draft releases are only visible with write access
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: Download the built site
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release download web-tools --pattern site.tar.gz
+          mkdir site
+          tar -xzf site.tar.gz -C site
+          test -f site/index.html
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
       - id: deployment
         uses: actions/deploy-pages@v4

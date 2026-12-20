@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The online tools are now one site: PES to PNG, embroidery to video and a file converter (PES, DST,
+  JEF, EXP, HUS, SEW and VP3). Its source is not part of this repository.
+
 ## [1.6.0] - 2026-12-20
 
 ### Added
