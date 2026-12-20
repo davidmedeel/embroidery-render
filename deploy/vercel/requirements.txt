@@ -1,0 +1,3 @@
+fastapi>=0.110
+python-multipart>=0.0.9
+embroidery-render @ https://github.com/davidmedeel/embroidery-render/releases/download/v1.6.0/embroidery_render-1.6.0-py3-none-any.whl

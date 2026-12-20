@@ -1,9 +1,9 @@
 """HTTP API for embroidery-render.
 
     pip install -e ".[fast,api]"
-    uvicorn server.app:app --port 8000
+    uvicorn embroidery_renderer.api:app --port 8000
 
-POST /render with a multipart field `file` (.pes, .dst, .jef or .exp) returns a PNG.
+POST /render with a multipart field `file` (.pes, .dst, .jef, .exp, .hus or .sew) returns a PNG.
 Optional form fields: width, bg, supersample, palette. Limits are set with environment
 variables (see the constants below) because a public endpoint spends the host's CPU.
 """
@@ -16,6 +16,7 @@ import os
 import tempfile
 from pathlib import Path
 from typing import Annotated
+from urllib.parse import quote
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -24,6 +25,7 @@ from starlette.concurrency import run_in_threadpool
 
 from embroidery_renderer import __version__
 from embroidery_renderer.config import EmbroideryError, make_options
+from embroidery_renderer.geometry import compute_transform
 from embroidery_renderer.parser import SUPPORTED_EXTENSIONS, load_stitches
 from embroidery_renderer.renderer import render_stitches
 
@@ -36,12 +38,17 @@ def _env_int(name: str, default: int) -> int:
 MAX_UPLOAD_BYTES = _env_int("EMBROIDERY_API_MAX_BYTES", 10 * 1024 * 1024)
 MAX_STITCHES = _env_int("EMBROIDERY_API_MAX_STITCHES", 200_000)
 MAX_WIDTH = _env_int("EMBROIDERY_API_MAX_WIDTH", 2000)
+# Píxeles internos del render (ancho x alto x supersample²), que son los que fijan la memoria:
+# unos 0,2 GB por millón. Con 0 no hay tope.
+MAX_SAMPLES = _env_int("EMBROIDERY_API_MAX_SAMPLES", 0)
+# Algunos alojamientos cortan las respuestas grandes (Vercel, 4,5 MB). Con 0 no hay tope.
+MAX_RESPONSE_BYTES = _env_int("EMBROIDERY_API_MAX_RESPONSE_BYTES", 0)
 MAX_CONCURRENT = _env_int("EMBROIDERY_API_MAX_CONCURRENT", 1)
 
 app = FastAPI(
     title="embroidery-render API",
     version=__version__,
-    description="Render machine embroidery files (PES, DST, JEF, EXP) to realistic PNG previews.",
+    description="Render PES, DST, JEF, EXP, HUS and SEW embroidery files to realistic PNG.",
 )
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"])
 _slots = asyncio.Semaphore(max(1, MAX_CONCURRENT))
@@ -59,6 +66,8 @@ def info() -> dict[str, object]:
             "max_bytes": MAX_UPLOAD_BYTES,
             "max_stitches": MAX_STITCHES,
             "max_width": MAX_WIDTH,
+            "max_samples": MAX_SAMPLES or None,
+            "max_response_bytes": MAX_RESPONSE_BYTES or None,
         },
         "docs": "/docs",
     }
@@ -75,9 +84,19 @@ def _render(path: Path, width: int, bg: str, supersample: int, palette: str) -> 
     stitches = load_stitches(path, palette=palette, auto_trim_mm=options.auto_trim_mm)
     if stitches.count > MAX_STITCHES:
         raise HTTPException(413, f"The design has more than {MAX_STITCHES} stitches.")
+    if MAX_SAMPLES and stitches.count:
+        out = compute_transform(stitches.bounds, options)
+        samples = out.out_width * out.out_height * supersample**2
+        if samples > MAX_SAMPLES:
+            fits = int(width * (MAX_SAMPLES / samples) ** 0.5)
+            raise HTTPException(
+                422, f"The image is too large for this server. Use width {fits} or less."
+            )
     image, _ = render_stitches(stitches, options)
     buf = io.BytesIO()
     image.save(buf, format="PNG", optimize=True)
+    if MAX_RESPONSE_BYTES and buf.tell() > MAX_RESPONSE_BYTES:
+        raise HTTPException(413, "The PNG is too large for this server. Use a smaller width.")
     return buf.getvalue()
 
 
@@ -87,7 +106,9 @@ def _render(path: Path, width: int, bg: str, supersample: int, palette: str) -> 
     responses={200: {"content": {"image/png": {}}, "description": "Rendered PNG"}},
 )
 async def render(
-    file: Annotated[UploadFile, File(description="Embroidery file: .pes, .dst, .jef or .exp")],
+    file: Annotated[
+        UploadFile, File(description="Embroidery file: .pes, .dst, .jef, .exp, .hus or .sew")
+    ],
     width: Annotated[int, Form(ge=16)] = 900,
     bg: Annotated[str, Form(description="transparent, #RRGGBB or fabric")] = "transparent",
     supersample: Annotated[int, Form(ge=1, le=2)] = 2,
@@ -120,5 +141,7 @@ async def render(
     return Response(
         png,
         media_type="image/png",
-        headers={"Content-Disposition": f'inline; filename="{stem}.png"'},
+        headers={
+            "Content-Disposition": f"inline; filename*=UTF-8''{quote(stem + '.png', safe='')}"
+        },
     )

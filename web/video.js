@@ -7,7 +7,7 @@
 const BASE = document.querySelector('meta[name="app-base"]')?.content || "./";
 const LANG = document.documentElement.lang.startsWith("es") ? "es" : "en";
 const MAX_BYTES = 10 * 1024 * 1024;
-const EXTENSIONS = [".pes", ".dst", ".jef", ".exp"];
+const EXTENSIONS = [".pes", ".dst", ".jef", ".exp", ".hus", ".sew"];
 const MIN_SPM = 60;
 const MAX_SPM = 240000;
 const FPS = 30;
@@ -23,7 +23,7 @@ const T = {
     loadedHint: "Press Prepare video to render the stitch-out.",
     reading: "Reading the file…", preparing: (i, n) => `Rendering phase ${i} of ${n}…`,
     prepared: (s) => `Ready in ${s} s. Use the controls to play it or download it.`,
-    badType: "Unsupported file. Use .pes, .dst, .jef or .exp.",
+    badType: "Unsupported file. Use .pes, .dst, .jef, .exp, .hus or .sew.",
     tooBig: "The file is larger than 10 MB.", cantRead: "Could not read this file: ",
     cantPrepare: "Could not prepare the video: ", loadFail: "The renderer could not load: ",
     stitches: "stitches", colours: "colours",
@@ -39,7 +39,7 @@ const T = {
     loadedHint: "Pulsa Preparar vídeo para renderizar el bordado.",
     reading: "Leyendo el archivo…", preparing: (i, n) => `Renderizando la fase ${i} de ${n}…`,
     prepared: (s) => `Listo en ${s} s. Usa los controles para reproducirlo o descargarlo.`,
-    badType: "Formato no admitido. Usa .pes, .dst, .jef o .exp.",
+    badType: "Formato no admitido. Usa .pes, .dst, .jef, .exp, .hus o .sew.",
     tooBig: "El archivo pesa más de 10 MB.", cantRead: "No se ha podido leer el archivo: ",
     cantPrepare: "No se ha podido preparar el vídeo: ", loadFail: "No se ha podido cargar el renderizador: ",
     stitches: "puntadas", colours: "colores",

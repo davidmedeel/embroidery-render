@@ -9,10 +9,9 @@ WORKDIR /app
 
 COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
-COPY server ./server
 RUN pip install --no-cache-dir ".[fast,api]" \
     && useradd --create-home --uid 1000 app
 USER app
 
 EXPOSE 8000
-CMD ["sh", "-c", "uvicorn server.app:app --host 0.0.0.0 --port ${PORT}"]
+CMD ["sh", "-c", "uvicorn embroidery_renderer.api:app --host 0.0.0.0 --port ${PORT}"]

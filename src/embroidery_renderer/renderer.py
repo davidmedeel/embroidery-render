@@ -319,7 +319,7 @@ def render_file_timed(
 def render_file(
     input_path: str | Path, output_path: str | Path | None = None, **options: Any
 ) -> Image.Image:
-    """Renderiza un archivo de bordado (.pes, .dst, .jef, .exp).
+    """Renderiza un archivo de bordado (.pes, .dst, .jef, .exp, .hus, .sew).
 
     `options` admite cualquier campo de `RenderOptions` y, además, `config`
     con la ruta de un preset TOML. Si se da `output_path` se guarda el PNG.

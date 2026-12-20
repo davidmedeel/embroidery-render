@@ -6,7 +6,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 **Photorealistic embroidery file renderer for Python.** Turn machine embroidery files
-(`.pes`, `.dst`, `.jef`, `.exp`) into realistic PNG previews with 3D thread shading, on CPU only.
+(`.pes`, `.dst`, `.jef`, `.exp`, `.hus`, `.sew`) into realistic PNG previews with 3D thread shading, on CPU only.
 No GPU, no OpenGL, no drivers: it runs on any server.
 
 ![The same PES file rendered by Wilcom e4 (left) and by embroidery-render (right), with a 2x detail of each below](docs/comparison-wilcom.jpg)
@@ -14,7 +14,7 @@ No GPU, no OpenGL, no drivers: it runs on any server.
 *Same PES file: left, the preview saved from **Wilcom e4**; right, **embroidery-render**. Bottom row: the
 same region of each at 2× zoom.*
 
-**[Try it online](https://davidmedeel.github.io/embroidery-render/)**: drop a PES, DST, JEF or EXP file and download the PNG. It runs in your
+**[Try it online](https://davidmedeel.github.io/embroidery-render/)**: drop a PES, DST, JEF, EXP, HUS or SEW file and download the PNG. It runs in your
 browser with [Pyodide](https://pyodide.org/), so the file is never uploaded.
 **[Embroidery to video](https://davidmedeel.github.io/embroidery-render/video/)** plays the
 design stitch by stitch and downloads it as MP4 or WebM.
@@ -28,12 +28,12 @@ looks like stitched thread, similar to the 3D views of commercial digitizing sof
 single command or one Python call. Typical uses:
 
 - Product thumbnails and mockups for embroidery shops and marketplaces.
-- Server-side previews for uploaded PES / DST / JEF / EXP files.
+- Server-side previews for uploaded PES / DST / JEF / EXP / HUS / SEW files.
 - Batch conversion of an embroidery library to PNG with transparent background.
 
 ## Features
 
-- Reads **PES, DST, JEF and EXP** through [pyembroidery](https://github.com/EmbroidePy/pyembroidery).
+- Reads **PES, DST, JEF, EXP, HUS and SEW** through [pyembroidery](https://github.com/EmbroidePy/pyembroidery).
 - Physically inspired pipeline: height map, per-thread normals with twist, anisotropic
   Kajiya-Kay specular, multi-scale ambient occlusion and height-field shadows.
 - Stitches are painted in sewing order and stack on top of each other, so overlaps look raised.
@@ -57,7 +57,7 @@ and calibration tools. Requires Python 3.10 or newer.
 To install a fixed release without cloning:
 
 ```bash
-pip install "embroidery-render[fast,video] @ git+https://github.com/davidmedeel/embroidery-render.git@v1.5.4"
+pip install "embroidery-render[fast,video] @ git+https://github.com/davidmedeel/embroidery-render.git@v1.6.0"
 ```
 
 ## Command line
@@ -114,7 +114,7 @@ frames are built by painting those changes in order. From Python:
 `build_animation(stitches, options)` and `write_video(animation, "out.mp4", speed=...)` in
 `embroidery_renderer.animation`.
 
-**Thread colours.** PES and JEF files store thread colours. DST and EXP do not: a high-contrast
+**Thread colours.** PES, JEF, HUS and SEW files store thread colours. DST and EXP do not: a high-contrast
 default palette is used, a warning is printed to stderr, and `--colors` overrides it.
 
 ## Python API
@@ -159,24 +159,25 @@ arguments of `render_file` and the TOML presets are all derived from it.
 
 ## HTTP API
 
-`server/app.py` is a small FastAPI service with limits on file size, stitch count, width and
+`embroidery_renderer/api.py` is a small FastAPI service with limits on file size, stitch count, width and
 concurrent renders (environment variables `EMBROIDERY_API_MAX_BYTES`, `EMBROIDERY_API_MAX_STITCHES`,
 `EMBROIDERY_API_MAX_WIDTH`, `EMBROIDERY_API_MAX_CONCURRENT`).
 
 ```bash
 pip install -e ".[fast,api]"
-uvicorn server.app:app --port 8000
+uvicorn embroidery_renderer.api:app --port 8000
 curl -F file=@design.pes -F width=900 http://localhost:8000/render -o preview.png
 ```
 
 Interactive docs are served at `/docs`. The `Dockerfile` runs the same service and reads the port
-from `$PORT`, so it deploys as is on Hugging Face Spaces (Docker), Render, Fly.io or Cloud Run.
+from `$PORT`, so it deploys as is on Cloud Run, Fly.io or any Docker host with 2 GB
+of memory. `deploy/vercel` deploys it on Vercel's free plan (personal, non-commercial use).
 GitHub itself cannot host an API: GitHub Pages serves static files only, which is why the online
 demo runs in the browser.
 
 ## Changelog
 
-See [CHANGELOG.md](CHANGELOG.md). Current version: **1.5.4**.
+See [CHANGELOG.md](CHANGELOG.md). Current version: **1.6.0**.
 
 ## Tools
 

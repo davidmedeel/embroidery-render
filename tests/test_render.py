@@ -901,3 +901,19 @@ def test_short_satin_groove_is_softened() -> None:
     assert damp[0] == pytest.approx(1.0 - SHORT_SATIN_DAMP)
     assert damp[0] < damp[1] < damp[2] == pytest.approx(1.0)
     assert damp[3] == 1.0
+
+
+@pytest.mark.parametrize("ext", [".hus", ".sew"])
+def test_reads_hus_and_sew(ext: str) -> None:
+    """Los archivos de `tests/data` son `examples/demo.pes` convertido con el fork de pyembroidery
+    (la versión oficial lee HUS y SEW, pero no los escribe)."""
+    root = Path(__file__).resolve().parent
+    original = load_stitches(root.parent / "examples" / "demo.pes")
+    converted = load_stitches(root / "data" / f"demo{ext}")
+    assert converted.count == original.count
+    a = original.p1 - original.p1.min(axis=0)
+    b = converted.p1 - converted.p1.min(axis=0)
+    assert np.allclose(a, b, atol=0.051)
+    assert len(converted.palette_srgb) == len(original.palette_srgb)
+    image = render_file(root / "data" / f"demo{ext}", width=200, supersample=1)
+    assert image.width == 200

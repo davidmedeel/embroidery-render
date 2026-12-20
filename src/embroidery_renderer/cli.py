@@ -33,8 +33,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="embroidery-render",
         description=(
-            "Convierte archivos de bordado (.pes, .dst, .jef, .exp) en PNG fotorrealistas, o en "
-            "un vídeo del cosido si la salida es .mp4, .webm o .mov."
+            "Convierte archivos de bordado (.pes, .dst, .jef, .exp, .hus, .sew) en PNG "
+            "fotorrealistas, o en un vídeo del cosido si la salida es .mp4, .webm o .mov."
         ),
     )
     parser.add_argument("input", help="Archivo de bordado de entrada.")

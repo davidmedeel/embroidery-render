@@ -16,7 +16,7 @@ from scipy.spatial import cKDTree
 from .colorspace import srgb_to_linear
 from .config import DEFAULT_AUTO_TRIM_MM, EmbroideryError, parse_hex_color
 
-SUPPORTED_EXTENSIONS: tuple[str, ...] = (".pes", ".dst", ".jef", ".exp")
+SUPPORTED_EXTENSIONS: tuple[str, ...] = (".pes", ".dst", ".jef", ".exp", ".hus", ".sew")
 # Formatos que no guardan el color del hilo: se usa la paleta por defecto.
 COLORLESS_EXTENSIONS: tuple[str, ...] = (".dst", ".exp")
 # Origen de los colores de un PES (ver `resolve_colors`).

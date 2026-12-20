@@ -6,6 +6,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-20
+
+### Added
+
+- Reads HUS (Husqvarna Viking, Pfaff) and SEW (Janome) files, in the library, the CLI, the API and
+  the web demo. To write them, use the
+  [pyembroidery fork](https://github.com/davidmedeel/pyembroidery).
+- `deploy/vercel`: deploys the HTTP API on Vercel's free plan (personal, non-commercial use).
+- API limits for small hosts: `EMBROIDERY_API_MAX_SAMPLES` (internal pixels, which set the memory
+  used; the error says which width fits) and `EMBROIDERY_API_MAX_RESPONSE_BYTES`. Both are off by
+  default.
+
+### Changed
+
+- The HTTP API is now part of the package: `uvicorn embroidery_renderer.api:app` replaces
+  `uvicorn server.app:app`.
+
+### Fixed
+
+- The API failed with file names outside Latin-1 (Japanese, emoji).
+
 ## [1.5.4] - 2026-12-18
 
 ### Fixed

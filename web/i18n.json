@@ -4,7 +4,7 @@
     "og_locale": "en_US",
     "path": "",
     "meta_title": "PES to PNG Converter & 3D Embroidery Viewer – Free Online",
-    "meta_description": "Convert PES, DST, JEF and EXP embroidery files to PNG with a realistic 3D thread preview. Free, no sign-up, and your file never leaves your browser.",
+    "meta_description": "Convert PES, DST, JEF, EXP, HUS and SEW embroidery files to PNG with a realistic 3D thread preview. Free, no sign-up, and your file never leaves your browser.",
     "meta_keywords": "pes to png, pes to jpg, dst to png, jef to png, exp to png, embroidery file viewer, pes viewer online, dst viewer online, embroidery preview, 3d embroidery preview, realistic embroidery mockup, convert pes to image, embroidery file converter, transparent png embroidery",
     "og_alt": "Embroidery design rendered with realistic thread shading",
     "skip": "Skip to the converter",
@@ -15,7 +15,7 @@
     "other_label": "Español",
     "eyebrow": "Free online embroidery file viewer",
     "h1": "PES to PNG converter with a realistic 3D embroidery preview",
-    "lead": "Open a PES, DST, JEF or EXP file and download a PNG that looks stitched: thread twist, sheen and shadows, on a transparent background. Everything runs in your browser.",
+    "lead": "Open a PES, DST, JEF, EXP, HUS or SEW file and download a PNG that looks stitched: thread twist, sheen and shadows, on a transparent background. Everything runs in your browser.",
     "chips_label": "Highlights",
     "chip_free": "Free",
     "chip_private": "File never uploaded",
@@ -24,7 +24,7 @@
     "loading_hint": "The first visit downloads about 30 MB; next time it loads from your browser cache.",
     "step1": "Choose your embroidery file",
     "drop_title": "Choose a file or drop it here",
-    "drop_hint": ".pes · .dst · .jef · .exp — up to 10 MB",
+    "drop_hint": ".pes · .dst · .jef · .exp · .hus · .sew — up to 10 MB",
     "sample": "or try a sample design",
     "preview_alt": "Flat preview of the stitches",
     "colors_label": "Thread colours",
@@ -46,7 +46,7 @@
     "download": "Download PNG",
     "how_title": "How to convert an embroidery file to PNG",
     "how1_t": "1. Open the file",
-    "how1": "Choose a PES, DST, JEF or EXP file. You will see its stitches, size, stitch count and thread colours before rendering.",
+    "how1": "Choose a PES, DST, JEF, EXP, HUS or SEW file. You will see its stitches, size, stitch count and thread colours before rendering.",
     "how2_t": "2. Choose the output",
     "how2": "Set the width, a transparent, white or fabric background and the quality, then press Render PNG.",
     "how3_t": "3. Download the PNG",
@@ -56,6 +56,8 @@
     "fmt_dst": "Tajima, the industry standard. It stores no colours, so a default palette is used.",
     "fmt_jef": "Janome. Thread colours are read from the file.",
     "fmt_exp": "Melco and Bernina. It stores no colours, so a default palette is used.",
+    "fmt_hus": "Husqvarna Viking and Pfaff. Stores the thread colours from a fixed palette.",
+    "fmt_sew": "Older Janome, Elna and Kenmore machines. Stores up to 12 thread colours.",
     "why_title": "A preview that looks stitched, not drawn",
     "why1_t": "Realistic thread shading",
     "why1": "Satin columns, fills and outlines are shaded like real thread: twist, anisotropic sheen, ambient occlusion and self-shadowing.",
@@ -75,11 +77,11 @@
       ],
       [
         "Can I convert a DST or JEF file to JPG or PNG?",
-        "Yes. DST, JEF, EXP and PES files are rendered to PNG. A PNG with a transparent background can be used as is or converted to JPG with any image editor."
+        "Yes. DST, JEF, EXP, HUS, SEW and PES files are rendered to PNG. A PNG with a transparent background can be used as is or converted to JPG with any image editor."
       ],
       [
         "Why does my DST file show different colours?",
-        "DST and EXP files store only stitches, not thread colours, so a default palette is used. PES and JEF files keep their colours."
+        "DST and EXP files store only stitches, not thread colours, so a default palette is used. PES, JEF, HUS and SEW files keep their colours."
       ],
       [
         "Can I convert a PNG or JPG into a PES file?",
@@ -99,7 +101,7 @@
     "og_locale": "es_ES",
     "path": "es/",
     "meta_title": "Convertir PES a PNG online gratis – Visor de bordados 3D",
-    "meta_description": "Convierte archivos de bordado PES, DST, JEF y EXP a PNG con una vista previa 3D realista del hilo. Gratis, sin registro y sin subir tu archivo.",
+    "meta_description": "Convierte archivos de bordado PES, DST, JEF, EXP, HUS y SEW a PNG con una vista previa 3D realista del hilo. Gratis, sin registro y sin subir tu archivo.",
     "meta_keywords": "convertir pes a png, pes a png, pes a jpg, convertir dst a png, visor pes online, visor de bordados, ver archivo pes, abrir archivo pes, vista previa bordado, bordado 3d, convertir archivo de bordado a imagen, mockup bordado, png transparente bordado",
     "og_alt": "Diseño de bordado renderizado con sombreado realista del hilo",
     "skip": "Ir al conversor",
@@ -110,7 +112,7 @@
     "other_label": "English",
     "eyebrow": "Visor de bordados online y gratis",
     "h1": "Convertir PES a PNG con vista previa 3D realista del bordado",
-    "lead": "Abre un archivo PES, DST, JEF o EXP y descarga un PNG que parece bordado de verdad: torsión del hilo, brillo y sombras, con fondo transparente. Todo se ejecuta en tu navegador.",
+    "lead": "Abre un archivo PES, DST, JEF, EXP, HUS o SEW y descarga un PNG que parece bordado de verdad: torsión del hilo, brillo y sombras, con fondo transparente. Todo se ejecuta en tu navegador.",
     "chips_label": "Ventajas",
     "chip_free": "Gratis",
     "chip_private": "Tu archivo no se sube",
@@ -119,7 +121,7 @@
     "loading_hint": "La primera visita descarga unos 30 MB; la siguiente vez carga desde la caché del navegador.",
     "step1": "Elige tu archivo de bordado",
     "drop_title": "Elige un archivo o suéltalo aquí",
-    "drop_hint": ".pes · .dst · .jef · .exp — hasta 10 MB",
+    "drop_hint": ".pes · .dst · .jef · .exp · .hus · .sew — hasta 10 MB",
     "sample": "o prueba con un diseño de ejemplo",
     "preview_alt": "Vista previa plana de las puntadas",
     "colors_label": "Colores de hilo",
@@ -141,7 +143,7 @@
     "download": "Descargar PNG",
     "how_title": "Cómo convertir un archivo de bordado a PNG",
     "how1_t": "1. Abre el archivo",
-    "how1": "Elige un archivo PES, DST, JEF o EXP. Verás sus puntadas, su tamaño, el número de puntadas y los colores de hilo antes de renderizar.",
+    "how1": "Elige un archivo PES, DST, JEF, EXP, HUS o SEW. Verás sus puntadas, su tamaño, el número de puntadas y los colores de hilo antes de renderizar.",
     "how2_t": "2. Elige el resultado",
     "how2": "Ajusta el ancho, el fondo (transparente, blanco o tela) y la calidad, y pulsa Renderizar PNG.",
     "how3_t": "3. Descarga el PNG",
@@ -151,6 +153,8 @@
     "fmt_dst": "Tajima, el estándar de la industria. No guarda colores, así que se usa una paleta por defecto.",
     "fmt_jef": "Janome. Los colores de hilo se leen del archivo.",
     "fmt_exp": "Melco y Bernina. No guarda colores, así que se usa una paleta por defecto.",
+    "fmt_hus": "Husqvarna Viking y Pfaff. Guarda los colores de hilo de una paleta fija.",
+    "fmt_sew": "Máquinas Janome, Elna y Kenmore antiguas. Guarda hasta 12 colores de hilo.",
     "why_title": "Una vista previa que parece bordada, no dibujada",
     "why1_t": "Sombreado realista del hilo",
     "why1": "Columnas de satén, rellenos y contornos se sombrean como hilo real: torsión, brillo anisotrópico, oclusión ambiental y sombras.",
@@ -170,11 +174,11 @@
       ],
       [
         "¿Puedo convertir un archivo DST o JEF a JPG o PNG?",
-        "Sí. Los archivos DST, JEF, EXP y PES se renderizan a PNG. El PNG con fondo transparente se puede usar tal cual o pasar a JPG con cualquier editor de imágenes."
+        "Sí. Los archivos DST, JEF, EXP, HUS, SEW y PES se renderizan a PNG. El PNG con fondo transparente se puede usar tal cual o pasar a JPG con cualquier editor de imágenes."
       ],
       [
         "¿Por qué mi archivo DST sale con otros colores?",
-        "Los archivos DST y EXP solo guardan las puntadas, no los colores del hilo, así que se usa una paleta por defecto. Los PES y JEF conservan sus colores."
+        "Los archivos DST y EXP solo guardan las puntadas, no los colores del hilo, así que se usa una paleta por defecto. Los PES, JEF, HUS y SEW conservan sus colores."
       ],
       [
         "¿Puedo convertir un PNG o JPG en un archivo PES?",

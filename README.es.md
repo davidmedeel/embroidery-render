@@ -4,7 +4,7 @@
 [![Release](https://img.shields.io/github/v/release/davidmedeel/embroidery-render)](https://github.com/davidmedeel/embroidery-render/releases)
 
 **Renderizador fotorrealista de archivos de bordado para Python.** Convierte archivos de bordado a
-máquina (`.pes`, `.dst`, `.jef`, `.exp`) en vistas previas PNG realistas, con sombreado 3D del
+máquina (`.pes`, `.dst`, `.jef`, `.exp`, `.hus`, `.sew`) en vistas previas PNG realistas, con sombreado 3D del
 hilo y solo con CPU. Sin GPU, sin OpenGL y sin drivers: funciona en cualquier servidor.
 
 ![El mismo archivo PES renderizado por Wilcom e4 (izquierda) y por embroidery-render (derecha), con un detalle ampliado de cada uno debajo](docs/comparison-wilcom.jpg)
@@ -12,7 +12,7 @@ hilo y solo con CPU. Sin GPU, sin OpenGL y sin drivers: funciona en cualquier se
 *Mismo archivo PES: a la izquierda, la vista guardada desde **Wilcom e4**; a la derecha,
 **embroidery-render**. Abajo, la misma zona de cada uno ampliada al doble.*
 
-**[Pruébalo online](https://davidmedeel.github.io/embroidery-render/)**: sube un PES, DST, JEF o EXP y descarga el PNG. Se ejecuta en tu navegador, el archivo no se sube a ningún servidor.
+**[Pruébalo online](https://davidmedeel.github.io/embroidery-render/)**: sube un PES, DST, JEF, EXP, HUS o SEW y descarga el PNG. Se ejecuta en tu navegador, el archivo no se sube a ningún servidor.
 **[Bordado a vídeo](https://davidmedeel.github.io/embroidery-render/es/video/)** reproduce el
 diseño puntada a puntada y lo descarga en MP4 o WebM.
 
@@ -57,7 +57,7 @@ fija las puntadas por minuto, de 60 a 240000 (por defecto 240000); también hay 
 embroidery-render diseno.pes bordado.mp4 --speed 30000
 ```
 
-**Colores.** PES y JEF guardan el color de cada hilo. DST y EXP no: se usa una paleta de alto
+**Colores.** PES, JEF, HUS y SEW guardan el color de cada hilo. DST y EXP no: se usa una paleta de alto
 contraste, se avisa por stderr y `--colors` la sustituye.
 
 ## Cómo funciona
@@ -95,16 +95,16 @@ La calibración de los valores por defecto está en [CALIBRATION.md](CALIBRATION
 
 ## API HTTP
 
-`server/app.py` es un servicio FastAPI con límites de tamaño, puntadas, ancho y renders simultáneos.
+`embroidery_renderer/api.py` es un servicio FastAPI con límites de tamaño, puntadas, ancho y renders simultáneos.
 
 ```bash
 pip install -e ".[fast,api]"
-uvicorn server.app:app --port 8000
+uvicorn embroidery_renderer.api:app --port 8000
 curl -F file=@diseno.pes -F width=900 http://localhost:8000/render -o vista.png
 ```
 
-El `Dockerfile` levanta el mismo servicio y lee el puerto de `$PORT`: se despliega tal cual en Hugging Face Spaces, Render, Fly.io o Cloud Run.
+El `Dockerfile` levanta el mismo servicio y lee el puerto de `$PORT`: se despliega tal cual en Cloud Run, Fly.io o cualquier alojamiento con Docker y 2 GB de memoria. `deploy/vercel` lo despliega en el plan gratuito de Vercel (uso personal, no comercial).
 
 ## Cambios
 
-Ver [CHANGELOG.md](CHANGELOG.md) (en inglés). Versión actual: **1.5.4**.
+Ver [CHANGELOG.md](CHANGELOG.md) (en inglés). Versión actual: **1.6.0**.

@@ -57,7 +57,7 @@
       <h1>{{h1}}</h1>
       <p class="lead">{{lead}}</p>
       <ul class="chips" aria-label="{{chips_label}}">
-        <li>{{chip_free}}</li><li>{{chip_private}}</li><li>{{chip_signup}}</li><li>PES · DST · JEF · EXP</li>
+        <li>{{chip_free}}</li><li>{{chip_private}}</li><li>{{chip_signup}}</li><li>PES · DST · JEF · EXP · HUS · SEW</li>
       </ul>
     </section>
 
@@ -71,7 +71,7 @@
 
         <div class="step-label"><span>1</span>{{step1}}</div>
         <label class="drop" id="drop">
-          <input type="file" id="file" accept=".pes,.dst,.jef,.exp" disabled>
+          <input type="file" id="file" accept=".pes,.dst,.jef,.exp,.hus,.sew" disabled>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0-4 4m4-4 4 4M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
           <span class="drop-title">{{drop_title}}</span>
           <span class="drop-hint">{{drop_hint}}</span>
@@ -146,11 +146,13 @@
 
     <section class="wrap section">
       <h2>{{formats_title}}</h2>
-      <div class="grid4">
+      <div class="grid3">
         <article><h3>PES</h3><p>{{fmt_pes}}</p></article>
         <article><h3>DST</h3><p>{{fmt_dst}}</p></article>
         <article><h3>JEF</h3><p>{{fmt_jef}}</p></article>
         <article><h3>EXP</h3><p>{{fmt_exp}}</p></article>
+        <article><h3>HUS</h3><p>{{fmt_hus}}</p></article>
+        <article><h3>SEW</h3><p>{{fmt_sew}}</p></article>
       </div>
     </section>
 

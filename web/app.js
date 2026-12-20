@@ -4,7 +4,7 @@
 const BASE = document.querySelector('meta[name="app-base"]')?.content || "./";
 const LANG = document.documentElement.lang.startsWith("es") ? "es" : "en";
 const MAX_BYTES = 10 * 1024 * 1024;
-const EXTENSIONS = [".pes", ".dst", ".jef", ".exp"];
+const EXTENSIONS = [".pes", ".dst", ".jef", ".exp", ".hus", ".sew"];
 
 const T = {
   en: {
@@ -12,7 +12,7 @@ const T = {
     renderer: "Installing the renderer", ready: "Ready",
     readyHint: "Ready. Choose an embroidery file.",
     reading: "Reading the file…", rendering: "Rendering the stitches… this can take up to a minute.",
-    done: "Done", badType: "Unsupported file. Use .pes, .dst, .jef or .exp.",
+    done: "Done", badType: "Unsupported file. Use .pes, .dst, .jef, .exp, .hus or .sew.",
     tooBig: "The file is larger than 10 MB.", cantRead: "Could not read this file: ",
     cantRender: "Could not render this file: ", loadFail: "The renderer could not load: ",
     stitches: "stitches", colors: "colours", size: "size",
@@ -23,7 +23,7 @@ const T = {
     renderer: "Instalando el renderizador", ready: "Listo",
     readyHint: "Listo. Elige un archivo de bordado.",
     reading: "Leyendo el archivo…", rendering: "Renderizando las puntadas… puede tardar hasta un minuto.",
-    done: "Hecho", badType: "Formato no admitido. Usa .pes, .dst, .jef o .exp.",
+    done: "Hecho", badType: "Formato no admitido. Usa .pes, .dst, .jef, .exp, .hus o .sew.",
     tooBig: "El archivo pesa más de 10 MB.", cantRead: "No se ha podido leer el archivo: ",
     cantRender: "No se ha podido renderizar el archivo: ", loadFail: "No se ha podido cargar el renderizador: ",
     stitches: "puntadas", colors: "colores", size: "tamaño",
