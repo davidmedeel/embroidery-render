@@ -101,6 +101,14 @@ BRIDGE_NEXT_MM = 1.0
 BRIDGE_COLLINEAR_DEG = 20.0
 # Giro a partir del cual una puntada vuelve hacia atrás, como las filas de un satén.
 BRIDGE_REVERSE_DEG = 150.0
+# Motivo que se repite (ver `_motif`): cada cuántas puntadas y cuánto se parecen sus copias.
+MOTIF_PERIODS = range(2, 13)
+MOTIF_TURN_DEG = 25.0
+MOTIF_LENGTH_RATIO = 0.7
+# Un puente que se repite idéntico (diferencia en mm) este número de veces en su color es parte de
+# una celosía o de un relleno decorativo. En un texto se repiten por azar hasta unas seis veces.
+TWIN_TOL_MM = 0.1
+TWIN_COUNT = 10
 BRIDGE_MATCH_MM = 0.85
 BRIDGE_ROW_MM = 0.5
 BRIDGE_PARALLEL_COS = math.cos(math.radians(25.0))
@@ -118,6 +126,57 @@ BURIED_FRACTION = 0.9
 BURIED_STUB_MM = 1.0
 BURIED_MIN_MM = 1.0
 BURIED_NEIGHBOURS = 48
+
+# --- Hilos largos y rectos entre objetos (ver `_long_travel`) ------------------
+# Una línea son puntadas seguidas que giran menos de esto entre sí y respecto a la primera.
+LINE_TURN_DEG = 14.0
+# Al pasar de puntadas largas a otras de menos de esta fracción (o al revés) empieza otra línea.
+LINE_STEP_RATIO = 0.4
+# Puntadas a cada lado de la línea con las que se compara su longitud.
+LINE_WINDOW = 9
+# Con este número de puntadas parecidas alrededor (0,6 veces las suyas o más) es parte de un dibujo
+# de puntadas largas, como una celosía.
+LINE_ALIKE_RATIO = 0.6
+LINE_ALIKE_COUNT = 5
+# Hilo claro: puntadas de al menos esta media (mm) y este número de veces las de alrededor. Los
+# pespuntes de un dibujo (contornos, acolchados, marcos) miden de 2 a 4,5 mm.
+LINE_LONG_MM = 5.0
+LINE_LONG_RATIO = 2.0
+LINE_LONG_BARE = 0.25
+# Lo mismo con puntadas algo más cortas si el salto de longitud es mayor y va al aire.
+LINE_MEDIUM_MM = 3.4
+LINE_MEDIUM_RATIO = 2.7
+LINE_MEDIUM_BARE = 0.6
+# Hilo entre dos objetos en zigzag (letras, bayas): puntadas más cortas, reglas más estrictas.
+LINE_LINK_MM = 2.2
+LINE_LINK_MAX_MM = 12.0
+LINE_LINK_RATIO = 1.5
+LINE_LINK_BARE = 0.5
+LINE_LINK_REVERSALS = 4
+# Hilo suelto al empezar o acabar un color: mide al menos esto y su punta no toca nada.
+LINE_LOOSE_MM = 12.0
+LINE_LOOSE_FREE_MM = 1.2
+# Otro color lo cruza por encima, pero sin taparlo entero (eso sería un refuerzo).
+LINE_LOOSE_COVER = (0.05, 0.6)
+# y deja al aire un tramo seguido de al menos esto (las guías de un aplique quedan bajo su borde).
+LINE_LOOSE_GAP_MM = 6.0
+# Radio (mm) y fracción máxima del recorrido con líneas paralelas y de longitud parecida al lado.
+LINE_NEAR_MM = 0.7
+LINE_BARE_MM = 0.35
+LINE_MAX_PARALLEL = 0.4
+LINE_LINK_MAX_PARALLEL = 0.25
+# Una pasada de satén de más de esta longitud (mm) no se oculta aunque siga recta tras el hilo: las
+# dos puntadas vecinas vuelven, cada una, a menos de esta distancia de donde empezó la anterior.
+LINE_ROW_MM = 1.5
+LINE_ROW_BACK_MM = 1.0
+
+# --- Punto de cruz (ver `_cross_stitch_blocks`) --------------------------------
+CROSS_MIN_STITCHES = 40
+CROSS_AXIS_DEG = 3.0
+CROSS_AXIS_FRACTION = 0.8
+CROSS_SECOND_AXIS = 0.2
+CROSS_LENGTH_MM = 0.08
+CROSS_LENGTH_FRACTION = 0.6
 
 # Giro asignado a un extremo de puntada sin puntada contigua (ver `_turn_factors`).
 FREE_END_TURN = 1.0
@@ -533,6 +592,216 @@ def _connectors(
     return hide
 
 
+def _cross_stitch_blocks(
+    p0: NDArray[np.float64], p1: NDArray[np.float64], block: NDArray[np.int64]
+) -> NDArray[np.int64]:
+    """Bloques de color bordados en punto de cruz.
+
+    Sus puntadas siguen dos direcciones perpendiculares (las dos con peso) y casi todas miden
+    lo mismo, o la mitad: son los brazos de las cruces de una rejilla. Cada brazo sale de una
+    cruz y entra en otra dejando tela a la vista, justo lo que `_bridges` toma por un puente.
+    """
+    d = p1 - p0
+    length = np.hypot(d[:, 0], d[:, 1])
+    out: list[int] = []
+    for b in np.unique(block):
+        sel = (block == b) & (length >= BRIDGE_LEN_MM[0])
+        if np.count_nonzero(sel) < CROSS_MIN_STITCHES:
+            continue
+        angle = np.degrees(np.arctan2(d[sel, 1], d[sel, 0]))
+        # Eje común a las dos direcciones: media circular de los ángulos módulo 90°.
+        mean = np.angle(np.exp(1j * np.radians(4.0 * angle)).mean())
+        axis = np.degrees(mean) / 4.0
+        off = (angle - axis + 45.0) % 90.0 - 45.0
+        on_axis = np.abs(off) < CROSS_AXIS_DEG
+        second = (np.round((angle - axis) / 90.0).astype(np.int64) % 2) == 1
+        share = float(np.mean(second & on_axis))
+        if on_axis.mean() < CROSS_AXIS_FRACTION:
+            continue
+        if min(share, float(on_axis.mean()) - share) < CROSS_SECOND_AXIS:
+            continue
+        ls = length[sel]
+        bins = np.bincount(np.round(ls / CROSS_LENGTH_MM).astype(np.int64))
+        mode = float(np.argmax(bins)) * CROSS_LENGTH_MM
+        same = np.zeros(ls.size, bool)
+        for m in (0.5 * mode, mode, 2.0 * mode):
+            same |= np.abs(ls - m) <= CROSS_LENGTH_MM
+        if same.mean() >= CROSS_LENGTH_FRACTION:
+            out.append(int(b))
+    return np.asarray(out, np.int64)
+
+
+def _long_travel(
+    p0: NDArray[np.float64],
+    p1: NDArray[np.float64],
+    idx: NDArray[np.int64],
+    block: NDArray[np.int64],
+    hidden: NDArray[np.bool_],
+) -> NDArray[np.bool_]:
+    """Hilos largos y rectos que van de un objeto a otro sin remate que los delate.
+
+    Se miran líneas (una o más puntadas seguidas casi sin giro) que no tienen al lado otras
+    líneas de su color paralelas y de longitud parecida, como sí las tienen las filas de un
+    relleno o un satén y los contornos de doble pasada. Una línea es un hilo suelto si:
+
+    * sus puntadas miden `LINE_LONG_MM` o más y `LINE_LONG_RATIO` veces las de alrededor: un
+      pespunte de dibujo no usa puntadas así de largas en medio de otras cortas;
+    * o miden `LINE_MEDIUM_MM` o más y `LINE_MEDIUM_RATIO` veces las de alrededor, al aire;
+    * o une dos objetos en zigzag con puntadas `LINE_LINK_RATIO` veces más largas que las suyas,
+      sobre todo por tela vacía (de letra a letra, de baya a baya);
+    * o es el comienzo o el final de un color, mide `LINE_LOOSE_MM` o más, su punta no toca nada
+      de su color y otro color la cruza por encima: es el trayecto hasta el primer objeto.
+    """
+    n = idx.size
+    out = np.zeros(n, bool)
+    if n < 3:
+        return out
+    d = p1 - p0
+    length = np.hypot(d[:, 0], d[:, 1])
+    unit = d / np.maximum(length, 1e-9)[:, None]
+    # Seguidas en el archivo. Una puntada de longitud cero (ya descartada) no corta el hilo.
+    step = np.diff(idx)
+    joined = np.abs(p0[1:] - p1[:-1]).max(axis=1) < 2.0 * MIN_SEGMENT_MM
+    cont = np.r_[False, ((step == 1) | ((step == 2) & joined)) & (block[1:] == block[:-1])]
+    cos_line = math.cos(math.radians(LINE_TURN_DEG))
+    straight = np.r_[False, (unit[1:] * unit[:-1]).sum(axis=1) > cos_line] & cont
+    first: list[int] = []
+    head = 0
+    for i in range(n):
+        short, tall = sorted((float(length[i]), float(length[i - 1]))) if i else (0.0, 0.0)
+        change = tall >= LINE_MEDIUM_MM and short < LINE_STEP_RATIO * tall
+        if not straight[i] or change or float(unit[i] @ unit[head]) <= cos_line:
+            head = i
+            first.append(i)
+    lo = np.asarray(first, np.int64)
+    hi = np.r_[lo[1:] - 1, n - 1]
+    total = np.add.reduceat(length, lo)
+    line_of = np.repeat(np.arange(lo.size), hi - lo + 1)
+    mean = total / (hi - lo + 1)
+    # Principio y fin de cada tramo sin cortes.
+    opens = ~cont[lo]
+    closes = np.r_[~cont[1:], True][hi]
+    loose = (opens | closes) & (total >= LINE_LOOSE_MM)
+    maybe = np.nonzero(((mean >= LINE_LINK_MM) | loose) & ~np.logical_and.reduceat(hidden, lo))[0]
+    if maybe.size == 0:
+        return out
+    turn = np.r_[0.0, _turn_deg(d[:-1], d[1:])]
+    reverse = cont & (turn > BRIDGE_REVERSE_DEG)
+    kinds: dict[int, tuple[bool, bool, bool]] = {}
+    for c in maybe:
+        a, z = int(lo[c]), int(hi[c])
+        before = np.arange(max(a - LINE_WINDOW, 0), a)
+        after = np.arange(z + 1, min(z + 1 + LINE_WINDOW, n))
+        before = before[block[before] == block[a]]
+        after = after[block[after] == block[a]]
+        # La más parecida de las dos partes: un hilo es más largo que lo que hay a ambos lados.
+        near = [float(np.median(length[s])) for s in (before, after) if s.size]
+        ratio = float(mean[c]) / max(max(near), 0.1) if near else 0.0
+        around = np.r_[length[before], length[after]]
+        if np.count_nonzero(around >= LINE_ALIKE_RATIO * mean[c]) >= LINE_ALIKE_COUNT:
+            ratio = 0.0
+        long = mean[c] >= LINE_LONG_MM and ratio >= LINE_LONG_RATIO
+        medium = mean[c] >= LINE_MEDIUM_MM and ratio >= LINE_MEDIUM_RATIO
+        # Une dos zigzags sin ser una fila de ellos (no vuelve hacia atrás por los dos lados).
+        row = bool(reverse[a]) and z + 1 < n and bool(reverse[z + 1])
+        link = (
+            mean[c] >= LINE_LINK_MM
+            and total[c] <= LINE_LINK_MAX_MM
+            and ratio >= LINE_LINK_RATIO
+            and not opens[c]
+            and not closes[c]
+            and not row
+            and int(reverse[before].sum()) >= LINE_LINK_REVERSALS
+            and int(reverse[after].sum()) >= LINE_LINK_REVERSALS
+        )
+        if long or medium or link or loose[c]:
+            kinds[int(c)] = (bool(long), bool(medium), bool(link))
+    if not kinds:
+        return out
+
+    lines = np.asarray(sorted(kinds), np.int64)
+    for b in np.unique(block[lo[lines]]):
+        ids = np.nonzero(block == b)[0]
+        pts, sid, _ = _bridge_samples(p0, p1, ids, BRIDGE_TREE_STEP_MM)
+        tree = cKDTree(pts)
+        for c in lines[block[lo[lines]] == b]:
+            a, z = int(lo[c]), int(hi[c])
+            v = p1[z] - p0[a]
+            v = v / max(float(np.hypot(*v)), 1e-9)
+            steps = max(int(total[c] / BRIDGE_TREE_STEP_MM), 5)
+            q = p0[a] + (p1[z] - p0[a]) * np.linspace(0.0, 1.0, steps)[1:-1, None]
+            dist, nb = tree.query(q, k=48, distance_upper_bound=LINE_NEAR_MM)
+            who = sid[np.minimum(nb, sid.size - 1)]
+            other = np.isfinite(dist) & ((who < a) | (who > z))
+            parallel = other & (np.abs((unit[who] * v).sum(axis=-1)) > BRIDGE_PARALLEL_COS)
+            parallel &= total[line_of[who]] >= 0.5 * total[c]
+            side = float(parallel.any(axis=1).mean())
+            bare = 1.0 - float((other & (dist < LINE_BARE_MM)).any(axis=1).mean())
+            long, medium, link = kinds[int(c)]
+            hide = long and side < LINE_MAX_PARALLEL and bare >= LINE_LONG_BARE
+            hide |= medium and side < LINE_MAX_PARALLEL and bare >= LINE_MEDIUM_BARE
+            hide |= link and side < LINE_LINK_MAX_PARALLEL and bare >= LINE_LINK_BARE
+            if loose[c] and not hide and side < LINE_LINK_MAX_PARALLEL:
+                hide = _loose_end(p0, p1, block, tree, sid, a, z, bool(opens[c]), bool(closes[c]))
+            if not hide:
+                continue
+            out[a : z + 1] = True
+            # El resto del hilo, si acaba en una puntada corta que también va al aire.
+            for e in (a - 1, z + 1):
+                if 0 <= e < n and straight[max(e, a)] and length[e] < mean[c]:
+                    s = p0[e] + d[e] * np.linspace(0.1, 0.9, 9)[:, None]
+                    dist, nb = tree.query(s, k=24, distance_upper_bound=LINE_BARE_MM)
+                    who = sid[np.minimum(nb, sid.size - 1)]
+                    touch = np.isfinite(dist) & ((who < min(a, e)) | (who > max(z, e) + 1))
+                    out[e] |= float(touch.any(axis=1).mean()) <= 1.0 - LINE_MEDIUM_BARE
+    # La primera o la última pasada de un satén puede ir en línea con el hilo: es bordado.
+    back = np.zeros(n + 3, bool)
+    back[2 : n + 1] = cont[1:] & (np.hypot(*(p1[1:] - p0[:-1]).T) < LINE_ROW_BACK_MM)
+    row_after, row_before = back[2 : n + 2] & back[3 : n + 3], back[1 : n + 1] & back[:n]
+    return out & ~((length > LINE_ROW_MM) & (row_after | row_before))
+
+
+def _loose_end(
+    p0: NDArray[np.float64],
+    p1: NDArray[np.float64],
+    block: NDArray[np.int64],
+    tree: cKDTree,
+    sid: NDArray[np.int64],
+    a: int,
+    z: int,
+    opens: bool,
+    closes: bool,
+) -> bool:
+    """La línea `a`–`z` empieza (o acaba) un color con la punta suelta y otro color la cruza."""
+    same = block == block[a]
+    ends = []
+    if opens and not same[:a].any():
+        ends.append(p0[a])
+    if closes and not same[z + 1 :].any():
+        ends.append(p1[z])
+    free = False
+    for e in ends:
+        who = sid[np.asarray(tree.query_ball_point(e, LINE_LOOSE_FREE_MM), np.int64)]
+        free |= not bool(((who < a) | (who > z)).any())
+    if not free:
+        return False
+    q = p0[a] + (p1[z] - p0[a]) * np.linspace(0.0, 1.0, 101)[:, None]
+    # Puntadas posteriores de otro color cerca de la línea.
+    lo_xy, hi_xy = q.min(axis=0) - LINE_BARE_MM, q.max(axis=0) + LINE_BARE_MM
+    box = (np.maximum(p0, p1) >= lo_xy).all(axis=1) & (np.minimum(p0, p1) <= hi_xy).all(axis=1)
+    ids = np.nonzero(box & ~same & (np.arange(block.size) > z))[0]
+    if ids.size == 0:
+        return False
+    pts, _, _ = _bridge_samples(p0, p1, ids, BRIDGE_TREE_STEP_MM)
+    dist, _ = cKDTree(pts).query(q, distance_upper_bound=LINE_BARE_MM)
+    covered = np.isfinite(dist)
+    if not LINE_LOOSE_COVER[0] <= float(covered.mean()) <= LINE_LOOSE_COVER[1]:
+        return False
+    edges = np.r_[-1, np.nonzero(covered)[0], covered.size]
+    gap = float(np.diff(edges).max() - 1) / covered.size * float(np.hypot(*(p1[z] - p0[a])))
+    return gap >= LINE_LOOSE_GAP_MM
+
+
 def _bridge_samples(
     p0: NDArray[np.float64],
     p1: NDArray[np.float64],
@@ -624,6 +893,7 @@ def _bridges(
     rows = (length[k + 1] >= lo_len) | (_turn_deg(d[k], d[k2]) > 150.0)
     regular = nxt & rows & (_turn_deg(d[k - 1], d[k + 1]) > 150.0)
     zigzag = _zigzag(k, d, cont)
+    regular |= _motif(k, d, length, cont, block)
     for o in (k - 2, k + 2):
         t = _turn_deg(d[k], d[o])
         ratio = length[o] / np.maximum(length[k], 1e-9)
@@ -702,7 +972,18 @@ def _bridges(
                 _in_pattern(int(c), p0, p1, d, length, cont, block) for c in range(s, e + 1)
             ):
                 out[s : e + 1] = True
+        found = ids[out[ids]]
+        out[found[_twins(d[found])]] = False
     return out
+
+
+def _twins(d: NDArray[np.float64]) -> NDArray[np.bool_]:
+    """Puntadas que tienen al menos otras `TWIN_COUNT - 1` iguales (sin mirar el sentido)."""
+    if d.shape[0] < TWIN_COUNT:
+        return np.zeros(d.shape[0], bool)
+    tree = cKDTree(np.concatenate([d, -d]))
+    count = tree.query_ball_point(d, TWIN_TOL_MM, return_length=True)
+    return np.asarray(count >= TWIN_COUNT)
 
 
 def _next_covered(
@@ -821,6 +1102,48 @@ def _buried_travel(
     bare_mm = np.bincount(member, length[cand] * ~covered, starts.size)
     whole = (hid_mm >= BURIED_MIN_MM) & (bare_mm <= BURIED_STUB_MM)
     out[cand[covered | whole[member]]] = True
+    return out
+
+
+def _motif(
+    k: NDArray[np.int64],
+    d: NDArray[np.float64],
+    length: NDArray[np.float64],
+    cont: NDArray[np.bool_],
+    block: NDArray[np.int64],
+) -> NDArray[np.bool_]:
+    """Las puntadas `k` son parte de un motivo que se repite: un borde en zigzag abierto o doble,
+    una celosía, un punto decorativo.
+
+    La puntada, la anterior y la siguiente aparecen iguales (dirección y longitud parecidas) otras
+    dos veces a intervalos regulares, sin cortes entre medias: antes y después o, en los extremos
+    del motivo, dos veces en el mismo lado. Un conector es único: lo que lo rodea no se repite.
+    """
+    n = length.size
+    out = np.zeros(k.size, bool)
+    # Cortes acumulados: dos puntadas están en el mismo tramo si no hay cortes entre ellas.
+    run = np.cumsum(~cont)
+    unit = d / np.maximum(length, 1e-9)[:, None]
+    cos_min = math.cos(math.radians(MOTIF_TURN_DEG))
+
+    def alike(a: NDArray[np.int64], b: NDArray[np.int64]) -> NDArray[np.bool_]:
+        short = np.minimum(length[a], length[b])
+        close = short >= MOTIF_LENGTH_RATIO * np.maximum(length[a], length[b])
+        return np.asarray(close & ((unit[a] * unit[b]).sum(axis=1) > cos_min))
+
+    for period in MOTIF_PERIODS:
+        copies: dict[int, NDArray[np.bool_]] = {}
+        for shift in (-2 * period, -period, period, 2 * period):
+            lo, hi = np.minimum(k, k + shift) - 1, np.maximum(k, k + shift) + 1
+            same = (lo >= 0) & (hi < n)
+            lo, hi = np.maximum(lo, 0), np.minimum(hi, n - 1)
+            same &= (run[lo] == run[hi]) & (block[lo] == block[hi])
+            for step in (-1, 0, 1):
+                a = np.clip(k + step, 0, n - 1)
+                same &= alike(a, np.clip(a + shift, 0, n - 1))
+            copies[shift] = same
+        before, after = copies[-period], copies[period]
+        out |= (before & after) | (before & copies[-2 * period]) | (after & copies[2 * period])
     return out
 
 
@@ -1012,7 +1335,11 @@ def extract_stitches(
       el que sale de un remate y cruza tela vacía (`_travel_mask`, umbral `auto_trim_mm`;
       0 lo desactiva), la cola de un traslado tras un salto (`_jump_tails`) y las
       conexiones entre objetos del mismo color guardadas como una puntada larga
-      (`_connectors`).
+      (`_connectors`), los hilos largos y rectos entre objetos (`_long_travel`), los puentes
+      cortos de letra a letra (`_bridges`) y los traslados que otro objeto tapa después
+      (`_buried_travel`).
+
+    Ocultar es solo no dibujar: ni el archivo ni `pattern` se modifican.
     """
     raw = np.asarray(pattern.stitches, dtype=np.float64).reshape(-1, 3)
     if raw.shape[0] == 0:
@@ -1039,7 +1366,10 @@ def extract_stitches(
     if idx.size and not show_travel:
         travel = _travel_mask(idx, p0, p1, auto_trim_mm) | _jump_tails(cmd, xy, idx)
         travel |= _connectors(p0, p1, idx, block[idx])
-        travel |= _bridges(p0, p1, idx, block[idx], travel)
+        travel |= _long_travel(p0, p1, idx, block[idx], travel)
+        # En punto de cruz cada brazo parece un puente: ahí no se buscan.
+        cross = np.isin(block[idx], _cross_stitch_blocks(p0, p1, block[idx]))
+        travel |= _bridges(p0, p1, idx, block[idx], travel | cross) & ~cross
         travel |= _buried_travel(p0, p1, idx, block[idx], travel)
         idx, p0, p1 = idx[~travel], p0[~travel], p1[~travel]
     if idx.size == 0:

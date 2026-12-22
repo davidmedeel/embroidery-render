@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-22
+
+### Added
+
+- `POST /animate` in the HTTP API: the stitch animation as a compressed bundle. If
+  `EMBROIDERY_API_KEY` is set, requests need that key in the `X-API-Key` header.
+
+### Fixed
+
+- Long threads between objects are hidden even when the file has no tie-off or trim next to them:
+  straight lines of stitches much longer than those around them, links between two zigzag objects
+  (letter to letter, berry to berry), and the loose run that starts or ends a colour. As before,
+  they are hidden only in the image: the embroidery file is never modified and `--show-travel`
+  shows them.
+- Stitches that belong to the design are no longer taken for connectors: cross stitch, open and
+  double zigzag borders, lattices and other fills that repeat a motif.
+
 ### Changed
 
 - The online tools are now one site: PES to PNG, embroidery to video and a file converter (PES, DST,

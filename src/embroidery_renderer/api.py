@@ -73,7 +73,8 @@ def info() -> dict[str, object]:
         "service": "embroidery-render",
         "version": __version__,
         "render": "POST /render (multipart: file, width, bg, supersample, palette)",
-        "animate": "POST /animate (multipart: file, width, supersample, palette, keyframes) -> gzipped binary bundle",
+        "animate": "POST /animate (multipart: file, width, supersample, palette, keyframes) "
+        "-> gzipped binary bundle",
         "formats": list(SUPPORTED_EXTENSIONS),
         "auth": "X-API-Key header" if API_KEY else "open",
         "limits": {
@@ -164,7 +165,9 @@ async def render(
 
 
 def _animate(path: Path, width: int, supersample: int, palette: str, keyframes: int) -> bytes:
-    options = make_options(None, width=width, bg="#d6d6d6", supersample=supersample, palette=palette)
+    options = make_options(
+        None, width=width, bg="#d6d6d6", supersample=supersample, palette=palette
+    )
     options.validate()
     stitches = load_stitches(path, palette=palette, auto_trim_mm=options.auto_trim_mm)
     if stitches.count > MAX_STITCHES:
@@ -172,7 +175,9 @@ def _animate(path: Path, width: int, supersample: int, palette: str, keyframes: 
     import time
     start = time.perf_counter()
     anim = build_animation(stitches, options, keyframes=keyframes)
-    colors = ["#%02x%02x%02x" % tuple(int(round(c * 255)) for c in rgb) for rgb in anim.palette_srgb]
+    colors = [
+        "#" + "".join(f"{int(round(c * 255)):02x}" for c in rgb) for rgb in anim.palette_srgb
+    ]
     b_pixel = anim.pixel.tobytes()
     b_reveal = anim.reveal.tobytes()
     b_rgb = anim.rgb.tobytes()
@@ -201,7 +206,12 @@ def _animate(path: Path, width: int, supersample: int, palette: str, keyframes: 
 @app.post(
     "/animate",
     response_class=Response,
-    responses={200: {"content": {"application/octet-stream": {}}, "description": "Gzipped stitch animation bundle"}},
+    responses={
+        200: {
+            "content": {"application/octet-stream": {}},
+            "description": "Gzipped stitch animation bundle",
+        }
+    },
 )
 async def animate(
     file: Annotated[
@@ -230,7 +240,9 @@ async def animate(
             path = Path(tmp) / f"design{suffix}"
             path.write_bytes(data)
             try:
-                bundle = await run_in_threadpool(_animate, path, width, supersample, palette, keyframes)
+                bundle = await run_in_threadpool(
+                    _animate, path, width, supersample, palette, keyframes
+                )
             except EmbroideryError as exc:
                 raise HTTPException(422, str(exc)) from exc
             except HTTPException:
@@ -238,11 +250,12 @@ async def animate(
             except Exception as exc:
                 raise HTTPException(422, f"Could not animate the embroidery file: {exc}") from exc
     stem = Path(file.filename or "design").stem or "design"
+    name = quote(stem + ".anim.bin.gz", safe="")
     return Response(
         bundle,
         media_type="application/octet-stream",
         headers={
-            "Content-Disposition": f"inline; filename*=UTF-8''{quote(stem + '.anim.bin.gz', safe='')}",
+            "Content-Disposition": f"inline; filename*=UTF-8''{name}",
             "X-Animation-Encoding": "gzip",
         },
     )

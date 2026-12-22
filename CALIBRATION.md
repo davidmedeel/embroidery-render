@@ -343,6 +343,47 @@ ahora queda más suave con el surco atenuado.
     0,45 mm.
 - Revisión: en 22 diseños el único cambio visible es el puente T-H (y uno diminuto en Jurassic).
 
+## Hilos largos y patrones que no son conectores (1.7.0)
+
+Muchos diseños navideños no llevan cortes: el hilo va de un objeto a otro cruzando el dibujo, sin
+remate que lo delate, y las reglas anteriores (remates, puentes cortos) no lo veían.
+
+**Solo cambia la imagen.** Las reglas actúan sobre los segmentos leídos, en memoria
+(`extract_stitches`). El archivo no se escribe nunca y `--show-travel` dibuja todas sus puntadas;
+`test_threads_are_hidden_only_in_the_image` lo comprueba.
+
+- **Muestras.** 138 diseños para ajustar (116 navideños y los 22 de calibración) y otros 137 que no
+  se usaron para elegir los umbrales. Se revisaron a ojo las diferencias. Al revisar la segunda
+  salieron falsos positivos y se corrigieron, así que ya no es del todo ajena.
+- **Hilo largo (`_long_travel`).** Se comparan líneas, no puntadas: un hilo de 20 mm puede ir en
+  varias puntadas rectas. Se oculta la que no tiene al lado otras paralelas de longitud parecida y:
+  - sus puntadas miden 5 mm o más y el doble que las de alrededor;
+  - o 3,4 mm o más, 2,7 veces las de alrededor, y va al aire;
+  - o une dos objetos en zigzag (letras, bayas) y mide 12 mm como mucho;
+  - o empieza o acaba un color con la punta suelta, mide 12 mm o más y otro color la cruza.
+- **Lo que no es un hilo suelto**, con el diseño que obligó a cada excepción:
+  - una puntada de longitud cero a mitad del hilo no lo parte en dos;
+  - las guías de un aplique quedan bajo su borde: hacen falta 6 mm seguidos al aire;
+  - si hay 5 puntadas parecidas alrededor es un dibujo de puntadas largas (celosía, parachoques);
+  - la primera pasada de un satén puede ir en línea con el hilo que llega a él: se conserva.
+- **Bordado que se borraba antes.** `_bridges` tomaba por puentes puntadas que son del dibujo:
+  - punto de cruz: 6.782 puntadas en un solo diseño. Se reconoce por sus dos direcciones
+    perpendiculares y su longitud constante (`_cross_stitch_blocks`), y ahí no se buscan puentes;
+  - bordes en zigzag abierto o doble, rayas y celosías: la puntada y sus dos vecinas se repiten
+    cada 2-12 puntadas (`_motif`). Un conector es único;
+  - rellenos decorativos: 10 puentes idénticos o más en un color (`_twins`). Con 6 volvían dos
+    conectores entre letras de Evangelion Warning.
+- **Resultado frente a 1.6.0.**
+
+| Muestra | Diseños | Cambian | Hilo ocultado | Bordado recuperado |
+|---|---|---|---|---|
+| Navideños | 116 | 50 | 1,6 m | 13,0 m |
+| Calibración | 22 | 1 | 6 mm | 0 |
+| Segunda muestra | 137 | 57 | 1,3 m | 11,1 m |
+
+- **Límites.** Un marco dibujado con pocas líneas sueltas muy largas puede perder algún tramo, y en
+  una celosía irregular aún se oculta alguna puntada. Con `--show-travel` se ven.
+
 ## Decisiones para no sobreajustar
 
 - El optimizador tiende a adelgazar el hilo (0,31–0,35 mm): sube el SSIM, pero los bordes de las
