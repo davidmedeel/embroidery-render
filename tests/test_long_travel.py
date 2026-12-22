@@ -104,6 +104,20 @@ def test_long_thread_over_its_own_letter_is_hidden() -> None:
     assert (start, end) in hidden
 
 
+def test_short_thread_after_a_tie_off_is_hidden() -> None:
+    """Tres montones de nieve. Del primero al segundo va una puntada de 3,6 mm que sale de un
+    remate, y casi por encima vuelve el hilo que va del segundo al tercero."""
+    first = [(0.4 * i, 2.6 * (i % 2)) for i in range(20)]
+    knot = [(7.6, 1.2), (7.9, 2.0), (8.0, 1.5), (7.8, 1.7), (7.9, 1.6), (7.8, 1.7)]
+    start, end = knot[-1], (8.1, 5.3)
+    under = [(9.5, 4.4), (11.1, 4.5), (13.0, 5.0), (14.6, 5.5), (12.0, 5.6), (9.3, 5.1)]
+    second = [(14.6 - 0.35 * i, 4.6 + 1.6 * (i % 2)) for i in range(19)]
+    back = [(8.0, 5.4), (8.0, 5.3), (8.0, 5.4), (7.7, -2.3), (7.4, -1.7)]
+    third = [(8.0 + 0.4 * i, -3.0 + 2.4 * (i % 2)) for i in range(20)]
+    hidden = _hidden(_pattern([*first, *knot, end, *under, *second, *back, *third]))
+    assert (start, end) in hidden
+
+
 def test_loose_start_of_a_colour_crossed_by_another_is_hidden() -> None:
     """El color empieza lejos, llega en pespunte a su primer objeto y otro color lo cruza."""
     run = [(2.5 * i, 0.0) for i in range(13)]  # 30 mm en puntadas de 2,5 mm

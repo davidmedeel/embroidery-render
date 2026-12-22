@@ -364,6 +364,11 @@ remate que lo delate, y las reglas anteriores (remates, puentes cortos) no lo ve
   - o empieza o acaba un color con la punta suelta, mide 12 mm o más y otro color la cruza.
   Basta con un 5 % al aire si el salto es de 4 veces y no hay ninguna puntada parecida cerca: el
   hilo de 8 mm que sale de la «C» de un «Christmas» pasa casi entero por encima de la propia letra.
+- **Hilo corto que sale de un remate.** Entre dos montones de nieve quedaba una puntada de 3,6 mm,
+  casi igual que las filas de los dos. Si salen tres puntadas de 0,5 mm o menos justo antes (el
+  nudo), no importa que haya filas parecidas cerca ni que el objeto siguiente empiece por su
+  refuerzo, y decide la mitad central del hilo: las puntas siempre pisan los objetos. Además, otro
+  hilo ya oculto no cuenta como bordado que lo tapa.
 - **Lo que no es un hilo suelto**, con el diseño que obligó a cada excepción:
   - una puntada de longitud cero a mitad del hilo no lo parte en dos;
   - un trocito final no disimula el hilo: la media se pondera por la longitud. En la cara de un
@@ -391,7 +396,7 @@ remate que lo delate, y las reglas anteriores (remates, puentes cortos) no lo ve
 |---|---|---|---|---|
 | Navideños | 116 | 50 | 1,7 m | 13,0 m |
 | Calibración | 22 | 2 | 1 cm | 0 |
-| Segunda muestra | 137 | 57 | 1,4 m | 11,1 m |
+| Segunda muestra | 137 | 58 | 1,4 m | 11,0 m |
 
 - **Límites.** Con límites más flojos saltan 79 líneas más en 38 diseños: casi todas son refuerzos
   bajo un satén o líneas del dibujo, así que no se bajan. Un marco dibujado con pocas líneas sueltas muy largas puede perder algún tramo, y en
