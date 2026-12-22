@@ -146,6 +146,10 @@ LINE_LONG_BARE = 0.25
 # Lo mismo con puntadas algo más cortas si el salto de longitud es mayor y va al aire.
 LINE_MEDIUM_MM = 3.4
 LINE_MEDIUM_RATIO = 2.7
+# Basta con este salto si ninguna de las puntadas de alrededor se le parece y la línea mide al
+# menos esto. Un cable o una cadena dibujados a pespunte tienen alguna puntada suelta de 3,5 mm.
+LINE_MEDIUM_ALONE_RATIO = 2.2
+LINE_MEDIUM_ALONE_MM = 6.0
 LINE_MEDIUM_BARE = 0.6
 # Hilo entre dos objetos en zigzag (letras, bayas): puntadas más cortas, reglas más estrictas.
 LINE_LINK_MM = 2.2
@@ -646,7 +650,8 @@ def _long_travel(
 
     * sus puntadas miden `LINE_LONG_MM` o más y `LINE_LONG_RATIO` veces las de alrededor: un
       pespunte de dibujo no usa puntadas así de largas en medio de otras cortas;
-    * o miden `LINE_MEDIUM_MM` o más y `LINE_MEDIUM_RATIO` veces las de alrededor, al aire;
+    * o miden `LINE_MEDIUM_MM` o más y `LINE_MEDIUM_RATIO` veces las de alrededor, al aire (o
+      `LINE_MEDIUM_ALONE_RATIO` si mide `LINE_MEDIUM_ALONE_MM` y no hay ninguna parecida cerca);
     * o une dos objetos en zigzag con puntadas `LINE_LINK_RATIO` veces más largas que las suyas,
       sobre todo por tela vacía (de letra a letra, de baya a baya);
     * o es el comienzo o el final de un color, mide `LINE_LOOSE_MM` o más, su punta no toca nada
@@ -677,7 +682,8 @@ def _long_travel(
     hi = np.r_[lo[1:] - 1, n - 1]
     total = np.add.reduceat(length, lo)
     line_of = np.repeat(np.arange(lo.size), hi - lo + 1)
-    mean = total / (hi - lo + 1)
+    # Media ponderada por la longitud: un trocito al final del hilo no disimula lo que mide.
+    mean = np.add.reduceat(length * length, lo) / total
     # Principio y fin de cada tramo sin cortes.
     opens = ~cont[lo]
     closes = np.r_[~cont[1:], True][hi]
@@ -698,10 +704,13 @@ def _long_travel(
         near = [float(np.median(length[s])) for s in (before, after) if s.size]
         ratio = float(mean[c]) / max(max(near), 0.1) if near else 0.0
         around = np.r_[length[before], length[after]]
-        if np.count_nonzero(around >= LINE_ALIKE_RATIO * mean[c]) >= LINE_ALIKE_COUNT:
+        alike = np.count_nonzero(around >= LINE_ALIKE_RATIO * mean[c])
+        if alike >= LINE_ALIKE_COUNT:
             ratio = 0.0
         long = mean[c] >= LINE_LONG_MM and ratio >= LINE_LONG_RATIO
-        medium = mean[c] >= LINE_MEDIUM_MM and ratio >= LINE_MEDIUM_RATIO
+        alone = not alike and total[c] >= LINE_MEDIUM_ALONE_MM
+        jump = LINE_MEDIUM_ALONE_RATIO if alone else LINE_MEDIUM_RATIO
+        medium = mean[c] >= LINE_MEDIUM_MM and ratio >= jump
         # Une dos zigzags sin ser una fila de ellos (no vuelve hacia atrás por los dos lados).
         row = bool(reverse[a]) and z + 1 < n and bool(reverse[z + 1])
         link = (
