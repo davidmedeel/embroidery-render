@@ -167,6 +167,10 @@ LINE_LINK_MAX_MM = 12.0
 LINE_LINK_RATIO = 1.5
 LINE_LINK_BARE = 0.5
 LINE_LINK_REVERSALS = 4
+# Remate: tantas puntadas seguidas así de cortas. Si el hilo sale de uno, da igual que las filas
+# de los dos objetos midan casi lo mismo que él.
+LINE_KNOT_COUNT = 3
+LINE_KNOT_MM = 0.5
 # Hilo suelto al empezar o acabar un color: mide al menos esto y su punta no toca nada.
 LINE_LOOSE_MM = 12.0
 LINE_LOOSE_FREE_MM = 1.2
@@ -705,6 +709,7 @@ def _long_travel(
     reverse = cont & (turn > BRIDGE_REVERSE_DEG)
     kinds: dict[int, tuple[bool, bool, bool]] = {}
     leaps: set[int] = set()
+    knots: set[int] = set()
     for c in maybe:
         a, z = int(lo[c]), int(hi[c])
         before = np.arange(max(a - LINE_WINDOW, 0), a)
@@ -716,6 +721,11 @@ def _long_travel(
         ratio = float(mean[c]) / max(max(near), 0.1) if near else 0.0
         around = np.r_[length[before], length[after]]
         alike = np.count_nonzero(around >= LINE_ALIKE_RATIO * mean[c])
+        knot = before.size >= LINE_KNOT_COUNT and bool(cont[a])
+        knot = knot and float(length[before[-LINE_KNOT_COUNT:]].max()) <= LINE_KNOT_MM
+        if knot:
+            knots.add(int(c))
+        link_ratio = ratio if knot or alike < LINE_ALIKE_COUNT else 0.0
         if alike >= LINE_ALIKE_COUNT:
             ratio = 0.0
         long = mean[c] >= LINE_LONG_MM and ratio >= LINE_LONG_RATIO
@@ -729,12 +739,13 @@ def _long_travel(
         link = (
             mean[c] >= LINE_LINK_MM
             and total[c] <= LINE_LINK_MAX_MM
-            and ratio >= LINE_LINK_RATIO
+            and link_ratio >= LINE_LINK_RATIO
             and not opens[c]
             and not closes[c]
             and not row
             and int(reverse[before].sum()) >= LINE_LINK_REVERSALS
-            and int(reverse[after].sum()) >= LINE_LINK_REVERSALS
+            # Tras un remate, el objeto siguiente puede empezar por su refuerzo.
+            and (knot or int(reverse[after].sum()) >= LINE_LINK_REVERSALS)
         )
         if long or medium or link or loose[c]:
             kinds[int(c)] = (bool(long), bool(medium), bool(link))
@@ -754,7 +765,8 @@ def _long_travel(
             q = p0[a] + (p1[z] - p0[a]) * np.linspace(0.0, 1.0, steps)[1:-1, None]
             dist, nb = tree.query(q, k=48, distance_upper_bound=LINE_NEAR_MM)
             who = sid[np.minimum(nb, sid.size - 1)]
-            other = np.isfinite(dist) & ((who < a) | (who > z))
+            # Otro hilo ya oculto no cuenta: ni lo tapa ni es una fila paralela.
+            other = np.isfinite(dist) & ((who < a) | (who > z)) & ~hidden[who]
             parallel = other & (np.abs((unit[who] * v).sum(axis=-1)) > BRIDGE_PARALLEL_COS)
             parallel &= total[line_of[who]] >= 0.5 * total[c]
             side = float(parallel.any(axis=1).mean())
@@ -764,6 +776,12 @@ def _long_travel(
             hide |= int(c) in leaps and side < LINE_LINK_MAX_PARALLEL and bare >= LINE_LEAP_BARE
             hide |= medium and side < LINE_MAX_PARALLEL and bare >= LINE_MEDIUM_BARE
             hide |= link and side < LINE_LINK_MAX_PARALLEL and bare >= LINE_LINK_BARE
+            if link and not hide and int(c) in knots:
+                # Las puntas entran en los dos objetos: decide la mitad central.
+                mid = slice(len(q) // 4, len(q) - len(q) // 4)
+                side = float(parallel[mid].any(axis=1).mean())
+                bare = 1.0 - float((other & (dist < LINE_BARE_MM))[mid].any(axis=1).mean())
+                hide = side < LINE_MAX_PARALLEL and bare >= LINE_LINK_BARE
             if loose[c] and not hide and side < LINE_LINK_MAX_PARALLEL:
                 hide = _loose_end(p0, p1, block, tree, sid, a, z, bool(opens[c]), bool(closes[c]))
             if not hide:

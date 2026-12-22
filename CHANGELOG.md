@@ -17,7 +17,7 @@ All notable changes to this project are documented here. The format follows
 
 - Long threads between objects are hidden even when the file has no tie-off or trim next to them:
   straight lines of stitches much longer than those around them, links between two zigzag objects
-  (letter to letter, berry to berry), and the loose run that starts or ends a colour. As before,
+  (letter to letter, berry to berry), short links that leave a tie-off, and the loose run that starts or ends a colour. As before,
   they are hidden only in the image: the embroidery file is never modified and `--show-travel`
   shows them.
 - Stitches that belong to the design are no longer taken for connectors: cross stitch, open and
