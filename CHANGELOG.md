@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [1.7.0] - 2026-12-22
+## [1.7.0] - 2026-12-23
 
 ### Added
 
@@ -22,6 +22,8 @@ All notable changes to this project are documented here. The format follows
   shows them.
 - Stitches that belong to the design are no longer taken for connectors: cross stitch, open and
   double zigzag borders, lattices and other fills that repeat a motif.
+- Hiding a covered stitch no longer opens a pinhole in the fill above it (light dots in a dark
+  grille).
 
 ### Changed
 

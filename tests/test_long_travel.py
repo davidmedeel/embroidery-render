@@ -11,7 +11,7 @@ import pyembroidery
 import pytest
 
 from embroidery_renderer import render_file
-from embroidery_renderer.parser import StitchData, extract_stitches, load_stitches
+from embroidery_renderer.parser import StitchData, _hole_fillers, extract_stitches, load_stitches
 
 Point = tuple[float, float]
 
@@ -93,6 +93,15 @@ def test_thread_ending_in_a_short_stitch_is_hidden() -> None:
     assert ((0.0, 1.6), (-5.2, 2.2)) in hidden
     assert ((-5.2, 2.2), (-7.7, 2.4)) in hidden
     assert _long(hidden) < 9.0
+
+
+def test_long_thread_over_its_own_letter_is_hidden() -> None:
+    """De una letra a la siguiente pasando casi todo el rato por encima de la primera."""
+    letter = [p for i in (3, 2, 1, 0) for p in _satin(2.2 * i, 0, rows=24, width=2.0)]
+    start, end = letter[-1], (10.4, 5.4)
+    hidden = _hidden(_pattern([*letter, *_satin(*end, width=1.6)]))
+    start = (round(start[0], 1), round(start[1], 1))
+    assert (start, end) in hidden
 
 
 def test_loose_start_of_a_colour_crossed_by_another_is_hidden() -> None:
@@ -180,6 +189,21 @@ def test_applique_guide_under_its_border_is_kept() -> None:
     guide = [(3.0 * i, 0.0) for i in range(11)]
     border = [(0.4 * i, 1.0 if i % 2 else -1.0) for i in range(76)]
     assert _hidden(_pattern(guide, border)) == []
+
+
+@pytest.mark.parametrize("closed", [True, False], ids=["agujero", "hueco-entre-letras"])
+def test_covered_stitch_is_kept_only_if_it_fills_a_hole(closed: bool) -> None:
+    """Dos bloques de filas con un hueco de 0,7 mm y una puntada que lo cruza. Si el hueco está
+    cerrado por arriba y por abajo, quitarla abriría un punto; si sigue, es de letra a letra."""
+    rows = [(x0, 0.3 * i, x0 + 3.0, 0.3 * i) for x0 in (0.0, 3.7) for i in range(20)]
+    if closed:
+        rows += [(2.9, y, 3.8, y) for y in (2.1, 2.4, 3.3, 3.6)]
+    seg = np.asarray([*rows, (2.6, 2.85, 4.1, 2.85)])
+    p0, p1 = seg[:, :2], seg[:, 2:]
+    last = len(seg) - 1
+    hidden = np.arange(len(seg)) == last
+    kept = _hole_fillers(p0, p1, np.zeros(len(seg), np.int64), hidden, np.asarray([last]))
+    assert kept.tolist() == ([last] if closed else [])
 
 
 # ------------------------------------------------------------------------- solo en la imagen

@@ -126,6 +126,12 @@ BURIED_FRACTION = 0.9
 BURIED_STUB_MM = 1.0
 BURIED_MIN_MM = 1.0
 BURIED_NEIGHBOURS = 48
+# Una puntada que tapa un agujero se conserva: a más de `BURIED_HOLE_MM` del hilo más cercano de
+# su color (medio hilo) y con hilo de su color en todas las direcciones a `BURIED_RING_MM`.
+BURIED_HOLE_MM = 0.2
+BURIED_RING_MM = 0.6
+# Menos que medio hilo: junto al borde de una letra, lo que va a lo largo de él no lo toca.
+BURIED_RING_TOL_MM = 0.15
 
 # --- Hilos largos y rectos entre objetos (ver `_long_travel`) ------------------
 # Una línea son puntadas seguidas que giran menos de esto entre sí y respecto a la primera.
@@ -143,6 +149,10 @@ LINE_ALIKE_COUNT = 5
 LINE_LONG_MM = 5.0
 LINE_LONG_RATIO = 2.0
 LINE_LONG_BARE = 0.25
+# Con un salto así de grande, y sin puntadas parecidas cerca, se oculta aunque vaya casi todo por
+# encima de su propio objeto (de una letra a la siguiente cruzando la primera).
+LINE_LEAP_RATIO = 4.0
+LINE_LEAP_BARE = 0.05
 # Lo mismo con puntadas algo más cortas si el salto de longitud es mayor y va al aire.
 LINE_MEDIUM_MM = 3.4
 LINE_MEDIUM_RATIO = 2.7
@@ -694,6 +704,7 @@ def _long_travel(
     turn = np.r_[0.0, _turn_deg(d[:-1], d[1:])]
     reverse = cont & (turn > BRIDGE_REVERSE_DEG)
     kinds: dict[int, tuple[bool, bool, bool]] = {}
+    leaps: set[int] = set()
     for c in maybe:
         a, z = int(lo[c]), int(hi[c])
         before = np.arange(max(a - LINE_WINDOW, 0), a)
@@ -711,6 +722,8 @@ def _long_travel(
         alone = not alike and total[c] >= LINE_MEDIUM_ALONE_MM
         jump = LINE_MEDIUM_ALONE_RATIO if alone else LINE_MEDIUM_RATIO
         medium = mean[c] >= LINE_MEDIUM_MM and ratio >= jump
+        if long and not alike and ratio >= LINE_LEAP_RATIO:
+            leaps.add(int(c))
         # Une dos zigzags sin ser una fila de ellos (no vuelve hacia atrás por los dos lados).
         row = bool(reverse[a]) and z + 1 < n and bool(reverse[z + 1])
         link = (
@@ -748,6 +761,7 @@ def _long_travel(
             bare = 1.0 - float((other & (dist < LINE_BARE_MM)).any(axis=1).mean())
             long, medium, link = kinds[int(c)]
             hide = long and side < LINE_MAX_PARALLEL and bare >= LINE_LONG_BARE
+            hide |= int(c) in leaps and side < LINE_LINK_MAX_PARALLEL and bare >= LINE_LEAP_BARE
             hide |= medium and side < LINE_MAX_PARALLEL and bare >= LINE_MEDIUM_BARE
             hide |= link and side < LINE_LINK_MAX_PARALLEL and bare >= LINE_LINK_BARE
             if loose[c] and not hide and side < LINE_LINK_MAX_PARALLEL:
@@ -1111,7 +1125,43 @@ def _buried_travel(
     bare_mm = np.bincount(member, length[cand] * ~covered, starts.size)
     whole = (hid_mm >= BURIED_MIN_MM) & (bare_mm <= BURIED_STUB_MM)
     out[cand[covered | whole[member]]] = True
+    out[_hole_fillers(p0, p1, block, hidden | out, np.nonzero(out)[0])] = False
     return out
+
+
+def _hole_fillers(
+    p0: NDArray[np.float64],
+    p1: NDArray[np.float64],
+    block: NDArray[np.int64],
+    hidden: NDArray[np.bool_],
+    ids: NDArray[np.int64],
+) -> NDArray[np.int64]:
+    """Puntadas `ids` que, si se quitan, abren un agujero pequeño rodeado por su propio color.
+
+    Se vería lo que hay debajo como un punto claro en medio de un relleno. El hueco entre dos
+    letras no es un agujero: a lo largo de él no hay hilo de su color.
+    """
+    keep: list[NDArray[np.int64]] = []
+    angle = np.arange(8) * math.pi / 4.0
+    radii = np.arange(BURIED_HOLE_MM, BURIED_RING_MM + 1e-6, 0.1)
+    ring = radii[None, :, None] * np.c_[np.cos(angle), np.sin(angle)][:, None, :]
+    for b in np.unique(block[ids]):
+        mine = ids[block[ids] == b]
+        rest = np.nonzero((block == b) & ~hidden)[0]
+        if rest.size == 0:
+            continue
+        pts, _, _ = _bridge_samples(p0, p1, rest, BURIED_STEP_MM)
+        tree = cKDTree(pts)
+        q, own, _ = _bridge_samples(p0, p1, mine, BURIED_STEP_MM)
+        dist, _ = tree.query(q, distance_upper_bound=BURIED_HOLE_MM)
+        bare = ~np.isfinite(dist)
+        q, own = q[bare], own[bare]
+        if q.shape[0] == 0:
+            continue
+        around, _ = tree.query(q[:, None, None, :] + ring, distance_upper_bound=BURIED_RING_TOL_MM)
+        closed = np.isfinite(around).any(axis=2).all(axis=1)
+        keep.append(np.unique(own[closed]))
+    return np.concatenate(keep) if keep else np.zeros(0, np.int64)
 
 
 def _motif(
