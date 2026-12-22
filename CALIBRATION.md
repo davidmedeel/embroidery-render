@@ -362,6 +362,8 @@ remate que lo delate, y las reglas anteriores (remates, puentes cortos) no lo ve
     más y ninguna puntada cercana se le parece);
   - o une dos objetos en zigzag (letras, bayas) y mide 12 mm como mucho;
   - o empieza o acaba un color con la punta suelta, mide 12 mm o más y otro color la cruza.
+  Basta con un 5 % al aire si el salto es de 4 veces y no hay ninguna puntada parecida cerca: el
+  hilo de 8 mm que sale de la «C» de un «Christmas» pasa casi entero por encima de la propia letra.
 - **Lo que no es un hilo suelto**, con el diseño que obligó a cada excepción:
   - una puntada de longitud cero a mitad del hilo no lo parte en dos;
   - un trocito final no disimula el hilo: la media se pondera por la longitud. En la cara de un
@@ -378,13 +380,18 @@ remate que lo delate, y las reglas anteriores (remates, puentes cortos) no lo ve
     cada 2-12 puntadas (`_motif`). Un conector es único;
   - rellenos decorativos: 10 puentes idénticos o más en un color (`_twins`). Con 6 volvían dos
     conectores entre letras de Evangelion Warning.
-- **Resultado frente a 1.6.0.**
+- **Puntos claros en un relleno.** La regla de 1.5.3 (`_buried_travel`) quita puntadas ya tapadas.
+  Algunas son refuerzos cortos, lo que no se nota, pero en la rejilla negra de un coche se veían
+  puntos claros: esas puntadas tapaban agujeros. Se conserva la puntada si al quitarla queda un
+  agujero con hilo de su color en las ocho direcciones a 0,6 mm o menos (`_hole_fillers`). En la segunda
+  muestra son 860 de 40.258. El hueco entre dos letras no está cerrado y se sigue limpiando.
+- **Resultado frente a 1.6.0** (sin contar esas puntadas tapadas).
 
 | Muestra | Diseños | Cambian | Hilo ocultado | Bordado recuperado |
 |---|---|---|---|---|
 | Navideños | 116 | 50 | 1,7 m | 13,0 m |
-| Calibración | 22 | 1 | 6 mm | 0 |
-| Segunda muestra | 137 | 57 | 1,3 m | 11,1 m |
+| Calibración | 22 | 2 | 1 cm | 0 |
+| Segunda muestra | 137 | 57 | 1,4 m | 11,1 m |
 
 - **Límites.** Con límites más flojos saltan 79 líneas más en 38 diseños: casi todas son refuerzos
   bajo un satén o líneas del dibujo, así que no se bajan. Un marco dibujado con pocas líneas sueltas muy largas puede perder algún tramo, y en
