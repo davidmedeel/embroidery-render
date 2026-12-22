@@ -75,6 +75,26 @@ def test_zero_length_stitch_does_not_break_the_thread() -> None:
     assert _long(hidden) == pytest.approx(23.0, abs=0.2)
 
 
+def _eye_to_outline(thread: list[Point]) -> list[Point]:
+    """Un ojo pequeño en satén, su remate, el hilo y un contorno en pespunte de 1,8 mm."""
+    eye = [(1.6 if i % 2 else 0.0, 0.2 * i) for i in range(9)]
+    x, y = eye[-1]
+    tie = [(x + 0.6, y + 0.1), (x, y)] * 3
+    x, y = thread[-1]
+    outline = [(x - 0.7, y - 0.7), (x, y)]
+    outline += [(x - 1.2 * i, y + 1.35 * i) for i in range(1, 9)]
+    return eye + tie + thread + outline
+
+
+def test_thread_ending_in_a_short_stitch_is_hidden() -> None:
+    """Hilo de 5,2 + 2,5 + 0,5 mm del ojo al contorno: el trocito final no lo disimula."""
+    thread = [(-5.2, 2.2), (-7.7, 2.4), (-8.2, 2.4)]
+    hidden = _hidden(_pattern(_eye_to_outline(thread)))
+    assert ((0.0, 1.6), (-5.2, 2.2)) in hidden
+    assert ((-5.2, 2.2), (-7.7, 2.4)) in hidden
+    assert _long(hidden) < 9.0
+
+
 def test_loose_start_of_a_colour_crossed_by_another_is_hidden() -> None:
     """El color empieza lejos, llega en pespunte a su primer objeto y otro color lo cruza."""
     run = [(2.5 * i, 0.0) for i in range(13)]  # 30 mm en puntadas de 2,5 mm
@@ -141,6 +161,14 @@ def _long_drawing() -> list[Point]:
 )
 def test_regular_drawings_are_kept(points: list[Point]) -> None:
     assert _hidden(_pattern(points)) == []
+
+
+def test_one_longer_stitch_in_a_drawn_line_is_kept() -> None:
+    """Un cable dibujado a pespunte de 1,5 mm con una puntada de 3,6 mm no se corta."""
+    angle = np.cumsum(np.r_[0.0, np.full(23, 0.12)])
+    step = np.where(np.arange(24) == 12, 3.6, 1.5)
+    xy = np.cumsum(np.c_[step * np.cos(angle), step * np.sin(angle)], axis=0)
+    assert _hidden(_pattern([(float(x), float(y)) for x, y in xy])) == []
 
 
 def test_cross_stitch_is_kept() -> None:

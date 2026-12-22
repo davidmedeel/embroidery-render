@@ -358,11 +358,16 @@ remate que lo delate, y las reglas anteriores (remates, puentes cortos) no lo ve
 - **Hilo largo (`_long_travel`).** Se comparan líneas, no puntadas: un hilo de 20 mm puede ir en
   varias puntadas rectas. Se oculta la que no tiene al lado otras paralelas de longitud parecida y:
   - sus puntadas miden 5 mm o más y el doble que las de alrededor;
-  - o 3,4 mm o más, 2,7 veces las de alrededor, y va al aire;
+  - o 3,4 mm o más, 2,7 veces las de alrededor, y va al aire (2,2 veces si la línea mide 6 mm o
+    más y ninguna puntada cercana se le parece);
   - o une dos objetos en zigzag (letras, bayas) y mide 12 mm como mucho;
   - o empieza o acaba un color con la punta suelta, mide 12 mm o más y otro color la cruza.
 - **Lo que no es un hilo suelto**, con el diseño que obligó a cada excepción:
   - una puntada de longitud cero a mitad del hilo no lo parte en dos;
+  - un trocito final no disimula el hilo: la media se pondera por la longitud. En la cara de un
+    muñeco de nieve un hilo de 5,2 + 2,5 + 0,5 mm se quedaba en 2,7 mm de media;
+  - un cable o una cadena dibujados a pespunte tienen alguna puntada suelta de 3,5 mm: por eso el
+    salto de 2,2 exige 6 mm de línea;
   - las guías de un aplique quedan bajo su borde: hacen falta 6 mm seguidos al aire;
   - si hay 5 puntadas parecidas alrededor es un dibujo de puntadas largas (celosía, parachoques);
   - la primera pasada de un satén puede ir en línea con el hilo que llega a él: se conserva.
@@ -377,11 +382,12 @@ remate que lo delate, y las reglas anteriores (remates, puentes cortos) no lo ve
 
 | Muestra | Diseños | Cambian | Hilo ocultado | Bordado recuperado |
 |---|---|---|---|---|
-| Navideños | 116 | 50 | 1,6 m | 13,0 m |
+| Navideños | 116 | 50 | 1,7 m | 13,0 m |
 | Calibración | 22 | 1 | 6 mm | 0 |
 | Segunda muestra | 137 | 57 | 1,3 m | 11,1 m |
 
-- **Límites.** Un marco dibujado con pocas líneas sueltas muy largas puede perder algún tramo, y en
+- **Límites.** Con límites más flojos saltan 79 líneas más en 38 diseños: casi todas son refuerzos
+  bajo un satén o líneas del dibujo, así que no se bajan. Un marco dibujado con pocas líneas sueltas muy largas puede perder algún tramo, y en
   una celosía irregular aún se oculta alguna puntada. Con `--show-travel` se ven.
 
 ## Decisiones para no sobreajustar
