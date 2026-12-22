@@ -65,6 +65,8 @@ contraste, se avisa por stderr y `--colors` la sustituye.
 ## Cómo funciona
 
 1. **Parser:** solo hay hilo entre dos puntadas consecutivas; saltos, cortes y cambios de color no dibujan.
+   Los hilos sueltos entre objetos (traslados, conectores, hilos largos sin cortar) se ocultan solo en la
+   imagen: el archivo de bordado nunca se modifica y `--show-travel` los enseña.
 2. **G-buffer:** cada puntada se rasteriza en orden de cosido (color, altura, tangente, `u`, `v`,
    cobertura e id) y se apoya sobre la altura media, aplastada, de lo que tiene debajo.
 3. **Normales:** cilindro analítico, arqueo de la puntada, gradiente Sobel del relieve y torsión.
@@ -109,4 +111,4 @@ El `Dockerfile` levanta el mismo servicio y lee el puerto de `$PORT`: se desplie
 
 ## Cambios
 
-Ver [CHANGELOG.md](CHANGELOG.md) (en inglés). Versión actual: **1.6.0**.
+Ver [CHANGELOG.md](CHANGELOG.md) (en inglés). Versión actual: **1.7.0**.

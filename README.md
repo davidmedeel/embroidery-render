@@ -59,7 +59,7 @@ and calibration tools. Requires Python 3.10 or newer.
 To install a fixed release without cloning:
 
 ```bash
-pip install "embroidery-render[fast,video] @ git+https://github.com/davidmedeel/embroidery-render.git@v1.6.0"
+pip install "embroidery-render[fast,video] @ git+https://github.com/davidmedeel/embroidery-render.git@v1.7.0"
 ```
 
 ## Command line
@@ -137,8 +137,9 @@ arguments of `render_file` and the TOML presets are all derived from it.
 ## How it works
 
 1. **Parser.** A visible segment exists only between two consecutive stitches. Jumps, trims and
-   colour changes draw no thread, and travel threads that leave a tie-off and cross bare fabric
-   to the next object are hidden (automatic trim).
+   colour changes draw no thread, and loose threads between objects are hidden: travel after a
+   tie-off, connectors, and long threads the file never trims. Only the image changes. The
+   embroidery file is never written, and `--show-travel` draws every stitch in it.
 2. **G-buffer.** Each stitch is rasterized in sewing order into colour, height, tangent, `u`
    (distance along the stitch), `v` (distance across the thread), coverage and stitch id. A new
    stitch rests on the compressed mean height of what lies under it.
@@ -179,7 +180,7 @@ demo runs in the browser.
 
 ## Changelog
 
-See [CHANGELOG.md](CHANGELOG.md). Current version: **1.6.0**.
+See [CHANGELOG.md](CHANGELOG.md). Current version: **1.7.0**.
 
 ## Tools
 
