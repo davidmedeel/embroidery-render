@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-24
+
+### Fixed
+
+- Three kinds of loose thread that were still drawn: the last long stitch of an object when nothing
+  is sewn after it, stitches of 25 mm or more (no machine can sew them; some programs leave them as
+  position marks), and a long thread that leaves over its own object or enters the next one.
+
 ## [1.7.0] - 2026-12-23
 
 ### Added

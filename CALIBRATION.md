@@ -427,3 +427,22 @@ remate que lo delate, y las reglas anteriores (remates, puentes cortos) no lo ve
   empeora las demás referencias.
 - **Arqueo.** `loft` ≈ 0,59 mm es mayor de lo que haría un hilo real; reproduce el volumen
   exagerado de las referencias.
+
+### Cabos, marcas y saltos entre letras (1.7.1)
+
+Tras rehacer las imágenes de la tienda aún se veía algún hilo. Eran tres casos:
+
+- **Cabo.** El último hilo largo antes de un corte, cuatro veces más largo que lo anterior. En un copo
+  de nieve eran 10 mm sobre el hexágono del centro: como quedaba entero encima de su propio relleno
+  parecía bordado. Detrás no hay nada cosido, así que no une nada y se oculta.
+- **Marcas de posición.** Puntadas de 25 mm o más, sin otras iguales cerca (hasta 119 mm en un árbol).
+  Ninguna máquina las cose. Si hay cinco parecidas se conservan.
+- **Salto entre letras.** Basta con tres veces la longitud de alrededor, antes cuatro. Si las puntas
+  entran en los dos objetos decide la mitad central del hilo.
+
+En 599 diseños (300 navideños y 299 del resto) cambian 20. Se revisaron a ojo y ninguno pierde parte
+del dibujo.
+
+**Lo que se probó y se descartó.** Quitar también las uniones de 1 mm entre dos satenes (el punto de
+una «i» y su palo). No se distinguen de los dibujos hechos con piezas pegadas: en un copo de nieve
+separaba las cuentas de los brazos y en un velero dejaba cortada la línea del casco. Se siguen viendo.

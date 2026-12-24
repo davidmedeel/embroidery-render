@@ -151,8 +151,13 @@ LINE_LONG_RATIO = 2.0
 LINE_LONG_BARE = 0.25
 # Con un salto así de grande, y sin puntadas parecidas cerca, se oculta aunque vaya casi todo por
 # encima de su propio objeto (de una letra a la siguiente cruzando la primera).
-LINE_LEAP_RATIO = 4.0
+LINE_LEAP_RATIO = 3.0
 LINE_LEAP_BARE = 0.05
+# Cabo: el salto con el que acaba un tramo, sin nada cosido detrás. No une nada, así que se oculta
+# aunque quede entero encima de su propio objeto.
+LINE_TAIL_RATIO = 4.0
+# Ninguna máquina da una puntada así de larga: son marcas de posición o restos del programa.
+LINE_HUGE_MM = 25.0
 # Lo mismo con puntadas algo más cortas si el salto de longitud es mayor y va al aire.
 LINE_MEDIUM_MM = 3.4
 LINE_MEDIUM_RATIO = 2.7
@@ -669,7 +674,9 @@ def _long_travel(
     * o une dos objetos en zigzag con puntadas `LINE_LINK_RATIO` veces más largas que las suyas,
       sobre todo por tela vacía (de letra a letra, de baya a baya);
     * o es el comienzo o el final de un color, mide `LINE_LOOSE_MM` o más, su punta no toca nada
-      de su color y otro color la cruza por encima: es el trayecto hasta el primer objeto.
+      de su color y otro color la cruza por encima: es el trayecto hasta el primer objeto;
+    * o es lo último que se cose antes de un corte y mide `LINE_TAIL_RATIO` veces lo anterior;
+    * o tiene puntadas de `LINE_HUGE_MM` o más.
     """
     n = idx.size
     out = np.zeros(n, bool)
@@ -710,6 +717,7 @@ def _long_travel(
     kinds: dict[int, tuple[bool, bool, bool]] = {}
     leaps: set[int] = set()
     knots: set[int] = set()
+    sure = np.zeros(n, bool)
     for c in maybe:
         a, z = int(lo[c]), int(hi[c])
         before = np.arange(max(a - LINE_WINDOW, 0), a)
@@ -734,6 +742,10 @@ def _long_travel(
         medium = mean[c] >= LINE_MEDIUM_MM and ratio >= jump
         if long and not alike and ratio >= LINE_LEAP_RATIO:
             leaps.add(int(c))
+        tail = long and closes[c] and not alike and ratio >= LINE_TAIL_RATIO
+        if tail or (mean[c] >= LINE_HUGE_MM and alike < LINE_ALIKE_COUNT):
+            sure[a : z + 1] = True
+            continue
         # Une dos zigzags sin ser una fila de ellos (no vuelve hacia atrás por los dos lados).
         row = bool(reverse[a]) and z + 1 < n and bool(reverse[z + 1])
         link = (
@@ -750,7 +762,8 @@ def _long_travel(
         if long or medium or link or loose[c]:
             kinds[int(c)] = (bool(long), bool(medium), bool(link))
     if not kinds:
-        return out
+        return sure
+    hidden = hidden | sure
 
     lines = np.asarray(sorted(kinds), np.int64)
     for b in np.unique(block[lo[lines]]):
@@ -774,11 +787,13 @@ def _long_travel(
             long, medium, link = kinds[int(c)]
             hide = long and side < LINE_MAX_PARALLEL and bare >= LINE_LONG_BARE
             hide |= int(c) in leaps and side < LINE_LINK_MAX_PARALLEL and bare >= LINE_LEAP_BARE
+            mid = slice(len(q) // 4, len(q) - len(q) // 4)
+            if int(c) in leaps and not hide and bare >= LINE_LONG_BARE:
+                # Las puntas entran en los dos objetos: decide la mitad central.
+                hide = float(parallel[mid].any(axis=1).mean()) < LINE_LINK_MAX_PARALLEL
             hide |= medium and side < LINE_MAX_PARALLEL and bare >= LINE_MEDIUM_BARE
             hide |= link and side < LINE_LINK_MAX_PARALLEL and bare >= LINE_LINK_BARE
             if link and not hide and int(c) in knots:
-                # Las puntas entran en los dos objetos: decide la mitad central.
-                mid = slice(len(q) // 4, len(q) - len(q) // 4)
                 side = float(parallel[mid].any(axis=1).mean())
                 bare = 1.0 - float((other & (dist < LINE_BARE_MM))[mid].any(axis=1).mean())
                 hide = side < LINE_MAX_PARALLEL and bare >= LINE_LINK_BARE
@@ -799,7 +814,7 @@ def _long_travel(
     back = np.zeros(n + 3, bool)
     back[2 : n + 1] = cont[1:] & (np.hypot(*(p1[1:] - p0[:-1]).T) < LINE_ROW_BACK_MM)
     row_after, row_before = back[2 : n + 2] & back[3 : n + 3], back[1 : n + 1] & back[:n]
-    return out & ~((length > LINE_ROW_MM) & (row_after | row_before))
+    return sure | (out & ~((length > LINE_ROW_MM) & (row_after | row_before)))
 
 
 def _loose_end(

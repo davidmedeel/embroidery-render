@@ -130,6 +130,32 @@ def test_loose_start_of_a_colour_crossed_by_another_is_hidden() -> None:
     assert _hidden(_pattern(red)) == []
 
 
+def test_last_stitch_that_goes_nowhere_is_hidden() -> None:
+    """Al acabar, el hilo vuelve de un salto por encima de su propio relleno."""
+    fill = [(x, 0.4 * r) for r in range(30) for x in ((0, 2, 4, 6) if r % 2 else (6, 4, 2, 0))]
+    start = fill[-1]
+    end = (start[0] - 5.0 if start[0] > 3 else start[0] + 5.0, 3.0)
+    hidden = _hidden(_pattern([*fill, end]))
+    assert hidden == [((float(start[0]), round(start[1], 1)), end)]
+    # Si el bordado sigue desde ahí a su mismo paso, no es un cabo.
+    assert _hidden(_pattern(fill)) == []
+
+
+def test_stitches_no_machine_can_sew_are_hidden() -> None:
+    """Dos «puntadas» de 120 mm que llegan a la esquina y vuelven por los lados del diseño."""
+    corner = [(-30.0, -110.0), (-60.0, -225.0), (70.0, -225.0), (70.0, -95.0)]
+    hidden = _hidden(_pattern([*_satin(0, 0), *corner]))
+    assert [b for _, b in hidden] == corner
+
+
+def test_long_thread_leaving_over_wide_rows_is_hidden() -> None:
+    """De la «O» a la «W»: 14 mm, menos de cuatro veces las filas, casi todo sobre la letra."""
+    letter = [p for x in (7.2, 3.6, 0.0) for p in _satin(x, 0, rows=23, width=3.6)]
+    end = (12.4, 2.0)
+    hidden = _hidden(_pattern([*letter, *_satin(*end, width=3.6)]))
+    assert ((0.0, 8.8), end) in hidden
+
+
 # ------------------------------------------------------------------------- se conservan
 def _outline() -> list[Point]:
     """Marco en pespunte de 3 mm, con esquinas."""
