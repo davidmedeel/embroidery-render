@@ -36,7 +36,8 @@ def compose(premult: FloatArray, options: RenderOptions, px_per_mm: float) -> Im
     """Pone el bordado (sRGB premultiplicado) sobre el fondo y devuelve una imagen RGBA."""
     alpha = np.minimum(premult[..., 3], 1.0)
     rng = np.random.default_rng(int(options.seed))
-    bg = background.make_background(alpha.shape, px_per_mm, options, rng)
+    h, w = alpha.shape
+    bg = background.make_background((h, w), px_per_mm, options, rng)
     out = np.empty(premult.shape, np.uint8)
     if bg is None:
         inv = np.zeros_like(alpha)
