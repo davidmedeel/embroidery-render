@@ -621,7 +621,7 @@ def _cross_stitch_blocks(
         if min(share, float(on_axis.mean()) - share) < CROSS_SECOND_AXIS:
             continue
         ls = length[sel]
-        bins = np.bincount(np.round(ls / CROSS_LENGTH_MM).astype(np.int64))
+        bins = np.bincount(np.round(ls / CROSS_LENGTH_MM).astype(np.intp))
         mode = float(np.argmax(bins)) * CROSS_LENGTH_MM
         same = np.zeros(ls.size, bool)
         for m in (0.5 * mode, mode, 2.0 * mode):
@@ -676,7 +676,7 @@ def _long_travel(
         if not straight[i] or change or float(unit[i] @ unit[head]) <= cos_line:
             head = i
             first.append(i)
-    lo = np.asarray(first, np.int64)
+    lo = np.asarray(first, np.intp)
     hi = np.r_[lo[1:] - 1, n - 1]
     total = np.add.reduceat(length, lo)
     line_of = np.repeat(np.arange(lo.size), hi - lo + 1)
