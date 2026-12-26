@@ -10,9 +10,9 @@ from conftest import FORMATS, jumps_and_trims, tatami_fill, two_layers
 from embroidery_renderer import EmbroideryError, RenderOptions, render_file, render_pattern
 from embroidery_renderer import geometry as geo
 from embroidery_renderer.cli import main as cli_main
-from embroidery_renderer.colorspace import linear_to_srgb, srgb_to_linear
 from embroidery_renderer.config import load_preset, make_options
 from embroidery_renderer.parser import DEFAULT_PALETTE, extract_stitches, load_stitches
+from embroidery_renderer.renderer import render_stitches
 
 Files = dict[tuple[str, str], Path]
 FAST = {"supersample": 1, "px_per_mm": 10.0, "padding": 2.0}
@@ -87,21 +87,6 @@ def test_pixel_between_jump_ends_is_background(pattern_files: Files, ext: str) -
     assert a[h // 2, w // 2] > 0 or cols[w // 2]  # la barra central existe
 
 
-def test_overlap_is_higher_than_single_layer() -> None:
-    opts = RenderOptions(**FAST)
-    single = extract_stitches(tatami_fill(24.0, 12.0))
-    double = extract_stitches(two_layers())
-    gb1 = geo.rasterize(single, geo.compute_transform(single.bounds, opts), opts)
-    gb2 = geo.rasterize(double, geo.compute_transform(double.bounds, opts), opts)
-    s = gb2.px_per_mm
-    # Centro de la capa superior: x 8..16 mm, y 3..9 mm (más el padding de 2 mm).
-    box = (slice(int(6 * s), int(10 * s)), slice(int(11 * s), int(17 * s)))
-    assert float(gb2.height[box].mean()) > float(gb1.height[box].mean()) * 1.15
-    # Fuera de la superposición la altura no cambia.
-    outside = (slice(int(6 * s), int(10 * s)), slice(int(3 * s), int(7 * s)))
-    assert np.allclose(gb2.height[outside], gb1.height[outside], atol=1e-5)
-
-
 def test_transparent_background_has_zero_alpha(pattern_files: Files) -> None:
     img = render_file(pattern_files[("satin", ".pes")], bg="transparent", **FAST)
     a = _alpha(img)
@@ -143,47 +128,6 @@ def test_render_is_deterministic(pattern_files: Files) -> None:
 def test_render_pattern_api() -> None:
     img = render_pattern(tatami_fill(), RenderOptions(width=200, supersample=1))
     assert img.size[0] == 200 and img.mode == "RGBA"
-
-
-def test_numpy_and_numba_kernels_agree() -> None:
-    _, name = geo.raster_backend()
-    if name != "numba":
-        pytest.skip("numba no está instalado")
-    st = extract_stitches(two_layers())
-    opts = RenderOptions(**FAST)
-    tr = geo.compute_transform(st.bounds, opts)
-    fast = geo.rasterize(st, tr, opts)
-    slow = geo.rasterize(st, tr, opts, force_numpy=True)
-    assert np.allclose(fast.height, slow.height, atol=2e-3)
-    assert np.allclose(fast.alpha, slow.alpha, atol=2e-3)
-    assert np.allclose(fast.color, slow.color, atol=5e-3)
-    assert float((fast.stitch_id != slow.stitch_id).mean()) < 0.002
-
-
-def test_debug_buffers(pattern_files: Files, tmp_path: Path) -> None:
-    out = tmp_path / "dbg"
-    render_file(pattern_files[("satin", ".pes")], debug_buffers=str(out), **FAST)
-    names = {p.name for p in out.iterdir()}
-    assert names == {
-        "height.png", "normals.png", "tangent.png", "ao.png",
-        "shadow.png", "diffuse.png", "specular.png",
-    }  # fmt: skip
-
-
-def test_kajiya_kay_depends_on_thread_angle() -> None:
-    """Kajiya-Kay: el brillo es máximo cuando la tangente del hilo es perpendicular a H."""
-    from embroidery_renderer import shading
-
-    opts = RenderOptions(light_angle=0.0, light_elevation=35.0, gloss=30.0)
-    _, half = shading.light_vectors(opts)
-    normal = np.zeros((1, 2, 3), np.float32)
-    normal[..., 2] = 1.0
-    # Píxel 0: hilo a lo largo del eje de la luz. Píxel 1: hilo perpendicular a ella.
-    tangent = np.array([[[1.0, 0.0], [0.0, 1.0]]], np.float32)
-    primary, secondary = shading.kajiya_kay(normal, tangent, half, opts)
-    assert primary[0, 1] > 5.0 * primary[0, 0]
-    assert secondary[0, 1] > secondary[0, 0]
-    assert float(primary.max()) <= 1.0 + 1e-6
 
 
 def test_light_angle_changes_the_image(pattern_files: Files) -> None:
@@ -245,113 +189,7 @@ def test_cli_and_preset(pattern_files: Files, tmp_path: Path) -> None:
     assert cli_main([str(tmp_path / "nada.pes"), str(out)]) == 2
 
 
-def test_srgb_roundtrip() -> None:
-    x = np.linspace(0.0, 1.0, 64, dtype=np.float32)
-    assert np.allclose(linear_to_srgb(srgb_to_linear(x)), x, atol=1e-5)
-    assert srgb_to_linear(np.float32(0.5)) == pytest.approx(0.2140, abs=1e-3)
-
-
 # ------------------------------------------------------------------- satén denso
-def test_turn_factor_distinguishes_satin_from_running_stitch() -> None:
-    from conftest import satin_column
-
-    satin = extract_stitches(satin_column())
-    # En el zigzag cada extremo interior invierte casi por completo el sentido.
-    assert float(satin.turn[1:-1].min()) > 0.9
-    running = extract_stitches(jumps_and_trims())
-    # En un pespunte recto el hilo continúa: giro 0 salvo en los extremos libres.
-    assert float(running.turn[1:9].max()) < 1e-3
-    assert running.turn[0, 0] == pytest.approx(1.0) and running.turn[9, 1] == pytest.approx(1.0)
-
-
-def test_packing_recentres_visible_strip() -> None:
-    from conftest import satin_column
-
-    st = extract_stitches(satin_column())
-    opts = RenderOptions(**FAST)
-    tr = geo.compute_transform(st.bounds, opts)
-    gb = geo.rasterize(st, tr, opts)
-    before = gb.v.copy()
-    geo.pack_threads(gb, st.lengths, 1.0)
-    inside = gb.stitch_id >= 0
-    # Sin empaquetar solo asoma un canto del cilindro (|v| medio alto); empaquetado, el lomo.
-    assert float(np.abs(gb.v[inside]).mean()) < 0.9 * float(np.abs(before[inside]).mean())
-    assert float(np.abs(gb.v).max()) <= 1.0
-    untouched = gb.v.copy()
-    geo.pack_threads(gb, st.lengths, 0.0)
-    assert np.array_equal(gb.v, untouched)
-
-
-def test_thread_cavity_darkens_grooves_and_keeps_mean() -> None:
-    """El surco oscurece el borde de la franja visible y aclara el lomo; fondo intacto."""
-    from conftest import satin_column
-
-    from embroidery_renderer import shading
-
-    st = extract_stitches(satin_column())
-    opts = RenderOptions(**FAST, groove=0.6, twist_groove=0.0)
-    tr = geo.compute_transform(st.bounds, opts)
-    gb = geo.rasterize(st, tr, opts)
-    geo.pack_threads(gb, st.lengths, opts.packing)
-    assert gb.strip is not None and float(gb.strip.max()) <= 1.0
-    cav = shading.thread_cavity(gb, opts)
-    inside = gb.stitch_id >= 0
-    crest = inside & (gb.strip < 0.3)
-    edge = inside & (gb.strip > 0.9)
-    assert float(cav[edge].mean()) < 0.8 * float(cav[crest].mean())
-    assert float(cav[crest].mean()) > 1.0
-    assert np.all(cav[~inside] == 1.0)
-    flat = shading.thread_cavity(gb, opts.replace(groove=0.0, twist_groove=0.0))
-    assert np.all(flat == 1.0)
-    # Las estrías de torsión siguen la fase de la torsión: varían a lo largo del hilo.
-    twist = shading.thread_cavity(gb, opts.replace(groove=0.0, twist_groove=0.5))
-    assert float(twist[inside].std()) > 0.05
-    assert abs(float(twist[inside].mean()) - 1.0) < 0.1
-
-
-def test_twist_grooves_are_softer_on_satin() -> None:
-    from conftest import satin_column
-
-    from embroidery_renderer import shading
-
-    st = extract_stitches(satin_column())
-    opts = RenderOptions(**FAST, groove=0.0, twist_groove=0.6)
-    tr = geo.compute_transform(st.bounds, opts)
-    gb = geo.rasterize(st, tr, opts)
-    inside = gb.stitch_id >= 0
-    straight = shading.thread_cavity(gb, opts, np.zeros_like(st.turn))
-    satin = shading.thread_cavity(gb, opts, np.ones_like(st.turn))
-    assert float(satin[inside].std()) < 0.85 * float(straight[inside].std())
-
-
-def test_highlight_shoulder_keeps_gradient_below_white() -> None:
-    from embroidery_renderer import shading
-
-    x = np.linspace(0.0, 3.0, 61, dtype=np.float32)
-    y = shading.highlight_shoulder(x.copy(), 0.7)
-    assert np.array_equal(y[x <= 0.7], x[x <= 0.7])
-    assert float(y.max()) < 1.0
-    assert np.all(np.diff(y) > 0.0)  # sigue habiendo degradado: no recorta
-    same = shading.highlight_shoulder(x.copy(), 1.0)
-    assert np.array_equal(same, x)
-
-
-def test_needle_points_only_on_straight_joints() -> None:
-    from conftest import satin_column
-
-    from embroidery_renderer import shading
-
-    st = extract_stitches(satin_column())
-    opts = RenderOptions(**FAST, groove=0.0, twist_groove=0.0, needle_dip=0.5)
-    tr = geo.compute_transform(st.bounds, opts)
-    gb = geo.rasterize(st, tr, opts)
-    inside = gb.stitch_id >= 0
-    straight = shading.thread_cavity(gb, opts, np.zeros_like(st.turn), st.lengths)
-    reversal = shading.thread_cavity(gb, opts, np.ones_like(st.turn), st.lengths)
-    assert float(straight[inside].min()) < 0.6
-    assert np.all(reversal[inside] == 1.0)
-
-
 def _island(pattern, x0: float, y0: float) -> None:  # type: ignore[no-untyped-def]
     """Relleno de 4 × 4 mm en décimas de mm (filas de ida y vuelta cada 0.4 mm)."""
     import pyembroidery
@@ -404,22 +242,6 @@ def test_auto_trim_keeps_fill_stitches() -> None:
         st0 = extract_stitches(src[name], auto_trim_mm=0.0)
         st1 = extract_stitches(src[name])
         assert st0.count == st1.count, name
-
-
-def test_fill_bead_brightens_middle_of_straight_stitches() -> None:
-    from embroidery_renderer import shading
-
-    st = extract_stitches(tatami_fill(24.0, 12.0))
-    opts = RenderOptions(**FAST, groove=0.0, twist_groove=0.0, needle_dip=0.0, fill_bead=0.3)
-    tr = geo.compute_transform(st.bounds, opts)
-    gb = geo.rasterize(st, tr, opts)
-    cav = shading.thread_cavity(gb, opts, np.zeros_like(st.turn), st.lengths)
-    inside = gb.stitch_id >= 0
-    length = st.lengths[np.maximum(gb.stitch_id, 0)]
-    rel = gb.u_mm / np.maximum(length, 1e-3)
-    middle = inside & (np.abs(rel - 0.5) < 0.1)
-    ends = inside & ((rel < 0.1) | (rel > 0.9))
-    assert float(cav[middle].mean()) > float(cav[ends].mean()) + 0.2
 
 
 def test_pec_palette_and_palette_modes(tmp_path: Path) -> None:
@@ -480,7 +302,8 @@ def test_long_stitches_saved_as_jumps_are_drawn() -> None:
     st = extract_stitches(_long_satin_pattern())
     long = st.lengths > 13.0
     assert int(long.sum()) >= 10  # las 11 puntadas de 14 mm se dibujan
-    assert float(st.turn[long].mean()) > 0.9  # y forman un satén
+    d = (st.p1 - st.p0)[long]
+    assert bool((np.diff(np.sign(d[:, 1])) != 0).all())  # y forman un satén: van y vienen
 
 
 def _travel_tail_pattern():  # type: ignore[no-untyped-def]
@@ -708,42 +531,6 @@ def test_travel_buried_under_the_next_letter_is_hidden() -> None:
     assert extract_stitches(bare).count == extract_stitches(bare, show_travel=True).count
 
 
-def test_wide_satin_row_cylinder_is_limited() -> None:
-    """La fila de satén que asoma entera no se sombrea como un cilindro completo."""
-    gb = geo.GBuffer(
-        color=np.zeros((1, 3, 3), np.float32),
-        height=np.zeros((1, 3), np.float32),
-        tangent=np.tile(np.asarray([1.0, 0.0], np.float32), (1, 3, 1)),
-        u_mm=np.full((1, 3), 1.0, np.float32),
-        v=np.asarray([[-0.9, 0.0, 0.9]], np.float32),
-        alpha=np.ones((1, 3), np.float32),
-        stitch_id=np.zeros((1, 3), np.int32),
-        px_per_mm=10.0,
-    )
-    lengths = np.asarray([2.0], np.float32)
-    plain = geo.GBuffer(**{**gb.__dict__, "v": gb.v.copy()})
-    geo.pack_threads(plain, lengths, 1.0, np.asarray([[0.0, 0.0]], np.float32))
-    geo.pack_threads(gb, lengths, 1.0, np.asarray([[1.0, 1.0]], np.float32))
-    assert float(np.abs(gb.v).max()) <= 0.5
-    assert float(np.abs(plain.v).max()) > 0.8
-
-
-def test_pinholes_inside_embroidery_are_closed() -> None:
-    """Los agujeros diminutos entre puntadas se cierran con el hilo en sombra; los huecos
-    anchos (entre letras) siguen transparentes."""
-    from embroidery_renderer.renderer import PINHOLE_SHADE, close_pinholes
-
-    ppm = 40.0  # 0,25 mm = 10 px
-    alpha = np.ones((60, 120), np.float32)
-    alpha[20:40, 30:33] = 0.0  # hueco de 0,075 mm
-    alpha[20:40, 70:90] = 0.0  # hueco de 0,5 mm
-    rgb = np.full((60, 120, 3), 0.5, np.float32)
-    close_pinholes(rgb, alpha, ppm)
-    assert float(alpha[20:40, 30:33].min()) == 1.0
-    assert np.allclose(rgb[30, 31], 0.5 * PINHOLE_SHADE)
-    assert float(alpha[25:35, 75:85].max()) == 0.0
-
-
 def _bridge_into_rows() -> Any:
     """Final de la T y comienzo de la H de «THIRD» (Evangelion Warning): el palo de la T, la
     barra en filas verticales de 0,8 mm, un puente de 1,3 mm y el palo de la H en filas
@@ -789,21 +576,19 @@ def test_cli_boolean_flag(tmp_path: Path, pattern_files: Files) -> None:
 def test_window_render_matches_full_image() -> None:
     """Renderizar una ventana del diseño da los mismos píxeles que la imagen completa.
 
-    La animación se apoya en esto: la torsión y el grano dependen de la posición en el
+    La animación se apoya en esto: la torsión de cada hilo depende de su posición en el
     diseño, no de la esquina de la imagen.
     """
-    from embroidery_renderer.renderer import render_with_gbuffer
-
     stitches = extract_stitches(tatami_fill())
     opts = RenderOptions(width=240, bg="#d6d6d6")
-    full = np.asarray(render_with_gbuffer(stitches, opts)[0].convert("RGB")).astype(int)
+    full = np.asarray(render_stitches(stitches, opts)[0].convert("RGB")).astype(int)
     tf = geo.compute_transform(stitches.bounds, opts)
     ppm = tf.scale / opts.supersample
     ox, oy = tf.offset_x / opts.supersample, tf.offset_y / opts.supersample
     x0, y0, x1, y1 = 40, 30, 160, 130
     frame = ((x0 - ox) / ppm, (y0 - oy) / ppm, (x1 - ox) / ppm, (y1 - oy) / ppm)
     crop_opts = opts.replace(width=None, px_per_mm=ppm)
-    crop = np.asarray(render_with_gbuffer(stitches, crop_opts, frame=frame)[0].convert("RGB"))
+    crop = np.asarray(render_stitches(stitches, crop_opts, frame=frame)[0].convert("RGB"))
     g = 8
     diff = np.abs(crop.astype(int)[g:-g, g:-g] - full[y0 + g : y1 - g, x0 + g : x1 - g])
     assert float(diff.mean()) < 0.5
@@ -811,7 +596,6 @@ def test_window_render_matches_full_image() -> None:
 
 def test_animation_reaches_the_still_image_and_grows_monotonically() -> None:
     from embroidery_renderer.animation import build_animation, keyframe_ends
-    from embroidery_renderer.renderer import render_stitches
 
     stitches = extract_stitches(two_layers())
     opts = RenderOptions(width=200)
@@ -854,55 +638,6 @@ def test_cli_writes_video(pattern_files: Files, tmp_path: Path) -> None:
     assert cli_main([*args[:2], "--speed", "30"]) == 2
 
 
-def test_satin_stitches_read_as_separate_threads() -> None:
-    from conftest import satin_column
-
-    from embroidery_renderer import shading
-
-    st = extract_stitches(satin_column())
-    opts = RenderOptions(**FAST, groove=0.3, twist_groove=0.0)
-    tr = geo.compute_transform(st.bounds, opts)
-    gb = geo.rasterize(st, tr, opts)
-    inside = gb.stitch_id >= 0
-    straight = shading.thread_cavity(gb, opts, np.zeros_like(st.turn))
-    satin = shading.thread_cavity(gb, opts, np.ones_like(st.turn))
-    # El surco del satén marca cada puntada más que el del relleno.
-    assert float(satin[inside].std()) > 1.5 * float(straight[inside].std())
-    # El desfase de torsión depende sólo del satén: en el relleno es cero.
-    order = np.arange(st.count, dtype=np.int32)
-    assert not shading.satin_phase_offset(gb, order, np.zeros_like(st.turn), opts).any()
-    assert shading.satin_phase_offset(gb, order, np.ones_like(st.turn), opts)[inside].std() > 0.5
-
-
-def test_satin_texture_is_softer_on_light_threads() -> None:
-    from conftest import satin_column
-
-    from embroidery_renderer import shading
-
-    st = extract_stitches(satin_column())
-    opts = RenderOptions(**FAST)
-    tr = geo.compute_transform(st.bounds, opts)
-    gb = geo.rasterize(st, tr, opts)
-    inside = gb.stitch_id >= 0
-    satin = np.ones_like(st.turn)
-    gb.color[...] = (0.9, 0.9, 0.9)
-    white = shading.thread_cavity(gb, opts, satin, st.lengths)
-    gb.color[...] = (0.5, 0.02, 0.02)
-    red = shading.thread_cavity(gb, opts, satin, st.lengths)
-    # Las hendiduras del satén se ven mucho más en un hilo blanco: allí se suavizan.
-    assert float(white[inside].std()) < 0.7 * float(red[inside].std())
-
-
-def test_short_satin_groove_is_softened() -> None:
-    from embroidery_renderer.shading import SHORT_SATIN_DAMP, short_satin_damp
-
-    damp = short_satin_damp(np.asarray([1.0, 2.25, 4.0], np.float32))
-    assert damp.shape == (4,)
-    assert damp[0] == pytest.approx(1.0 - SHORT_SATIN_DAMP)
-    assert damp[0] < damp[1] < damp[2] == pytest.approx(1.0)
-    assert damp[3] == 1.0
-
-
 @pytest.mark.parametrize("ext", [".hus", ".sew"])
 def test_reads_hus_and_sew(ext: str) -> None:
     """Los archivos de `tests/data` son `examples/demo.pes` convertido con el fork de pyembroidery
@@ -917,3 +652,139 @@ def test_reads_hus_and_sew(ext: str) -> None:
     assert len(converted.palette_srgb) == len(original.palette_srgb)
     image = render_file(root / "data" / f"demo{ext}", width=200, supersample=1)
     assert image.width == 200
+
+
+# ------------------------------------------------------------------- el hilo
+def _threads(*lines: tuple[float, float, float, float], color: int = 0x808080) -> Any:
+    """Puntadas sueltas `(x0, y0, x1, y1)` en mm, sin hilo entre ellas."""
+    import pyembroidery as pe
+
+    p = pe.EmbPattern()
+    thread = pe.EmbThread()
+    thread.color = color
+    p.add_thread(thread)
+    for x0, y0, x1, y1 in lines:
+        p.add_command(pe.TRIM)
+        p.add_stitch_absolute(pe.JUMP, x0 * 10, y0 * 10)
+        p.add_stitch_absolute(pe.STITCH, x0 * 10, y0 * 10)
+        p.add_stitch_absolute(pe.STITCH, x1 * 10, y1 * 10)
+    p.end()
+    return extract_stitches(p, show_travel=True)
+
+
+def _rgba(stitches: Any, **options: Any) -> np.ndarray:
+    return np.asarray(render_stitches(stitches, RenderOptions(**options))[0]).astype(int)
+
+
+def test_numpy_and_numba_give_the_same_image() -> None:
+    if geo.raster_backend() != "numba":
+        pytest.skip("numba no está instalado")
+    st = extract_stitches(two_layers())
+    opts = RenderOptions(**FAST)
+    tr = geo.compute_transform(st.bounds, opts)
+    images = []
+    for force in (False, True):
+        canvas = geo.RasterCanvas(st, tr, opts, force_numpy=force)
+        canvas.draw()
+        images.append((canvas.ids.copy(), canvas.shade()))
+    assert np.array_equal(images[0][0], images[1][0])
+    assert np.allclose(images[0][1], images[1][1], atol=1e-5)
+
+
+def test_later_stitches_cover_earlier_ones() -> None:
+    """Se pinta en orden de cosido: donde pasa el segundo color, el primero no asoma."""
+    st = extract_stitches(two_layers())
+    opts = RenderOptions(**FAST)
+    tr = geo.compute_transform(st.bounds, opts)
+    canvas = geo.RasterCanvas(st, tr, opts)
+    first = int(np.flatnonzero(st.thread_index > 0)[0])
+    canvas.draw(0, first)
+    before = canvas.ids.copy()
+    canvas.draw(first, None)
+    changed = canvas.ids != before
+    assert changed.any() and bool((canvas.ids[changed] >= first).all())
+    # Por tandas o de una vez, el resultado es el mismo.
+    whole = geo.RasterCanvas(st, tr, opts)
+    whole.draw()
+    assert np.array_equal(whole.ids, canvas.ids)
+
+
+def test_thread_profile_matches_wilcom() -> None:
+    """Luz a lo ancho de un hilo gris horizontal, fila a fila, a 26,67 px/mm.
+
+    Los valores son los medidos en el TrueView de Wilcom (ver CALIBRATION.md).
+    """
+    wilcom = [145, 149, 149, 147, 142, 136, 127, 115]  # sin las filas del borde
+    lines = [(x, y * 1.0, x + 4.0, y * 1.0) for y in range(12) for x in (0.0, 4.0, 8.0)]
+    ppm = 26.67
+    img = _rgba(_threads(*lines), px_per_mm=ppm, padding=1.0, supersample=2)
+    x0, x1 = int(1.0 * ppm), int(13.0 * ppm)
+    rows = []
+    for k in range(12):
+        centre = (1.0 + k) * ppm - 0.5  # medio píxel a la izquierda del sentido de cosido
+        y = np.arange(len(wilcom)) - 4.0 + centre
+        base = np.floor(y).astype(int)
+        t = (y - base)[:, None]
+        rows.append(((1 - t) * img[base, x0:x1, 1] + t * img[base + 1, x0:x1, 1]).mean(axis=1))
+    measured = np.mean(rows, axis=0)
+    assert float(np.abs(measured - wilcom).mean()) < 6.0
+    assert float(np.corrcoef(measured, wilcom)[0, 1]) > 0.95
+
+
+def test_stitch_arches_at_its_needle_points() -> None:
+    """Una puntada larga sube y baja en los 2 mm de cada extremo y va plana en medio."""
+    st = _threads((0.0, 0.0, 10.0, 0.0))
+    ppm = 20.0
+    img = _rgba(st, px_per_mm=ppm, padding=1.0)
+    row = img[int(1.0 * ppm) - 3 : int(1.0 * ppm) + 2, :, 1].mean(axis=0)
+
+    def level(a: float, b: float) -> float:
+        return float(row[int((1.0 + a) * ppm) : int((1.0 + b) * ppm)].mean())
+
+    # La luz viene casi de frente: brilla lo que está plano. Entra por la derecha, así que el
+    # extremo derecho queda menos oscuro que el izquierdo.
+    turn = 1.657  # una vuelta de torsión, para que el cordón no cuente
+    flat, left, right = level(4.0, 4.0 + turn), level(0.0, turn), level(10.0 - turn, 10.0)
+    assert left + 10 < right < flat - 10
+    assert abs(level(3.0, 3.0 + turn) - level(5.0, 5.0 + turn)) < 6
+
+
+def test_thread_is_a_twisted_rope() -> None:
+    """El borde del hilo se ensancha y se estrecha dos veces por vuelta."""
+    ppm = 60.0
+    img = _rgba(_threads((0.0, 0.0, 10.0, 0.0)), px_per_mm=ppm, padding=1.0)
+    width = (img[:, int(1.5 * ppm) : int(10.5 * ppm), 3] > 127).sum(axis=0) / ppm
+    assert 0.26 < float(width.min()) < 0.31 and 0.38 < float(width.max()) < 0.42
+    wave = np.abs(np.fft.rfft(width - width.mean()))
+    period = width.size / ppm / (int(np.argmax(wave[1:])) + 1)
+    assert period == pytest.approx(1.657 / 2, rel=0.1)
+
+
+def test_thread_is_drawn_to_the_left_of_its_direction() -> None:
+    """Medio píxel, como Wilcom: la ida y la vuelta de un relleno no caen igual."""
+    for ppm in (6.0, 12.0):
+        go = _rgba(_threads((0.0, 0.0, 10.0, 0.0)), px_per_mm=ppm, padding=2.0)[..., 3]
+        back = _rgba(_threads((10.0, 0.0, 0.0, 0.0)), px_per_mm=ppm, padding=2.0)[..., 3]
+        y = np.arange(go.shape[0])[:, None]
+        shift = (back * y).sum() / back.sum() - (go * y).sum() / go.sum()
+        assert shift == pytest.approx(1.0, abs=0.2)
+
+
+def test_scale_does_not_change_the_brightness() -> None:
+    """Un relleno no cambia de tono al alejarlo: lo que se ve en grande se ve en pequeño."""
+    st = extract_stitches(tatami_fill(24.0, 24.0))
+    means = []
+    for ppm in (6.0, 12.0, 30.0):
+        img = _rgba(st, px_per_mm=ppm, padding=0.0)
+        h, w = img.shape[:2]
+        z = img[h // 4 : -h // 4, w // 4 : -w // 4]
+        means.append(float(z[..., :3][z[..., 3] > 250].mean()))
+    assert max(means) - min(means) < 12.0
+
+
+def test_options_of_version_1_are_ignored_with_a_warning(tmp_path: Path) -> None:
+    preset = tmp_path / "v1.toml"
+    preset.write_text("[render]\nthread_width = 0.35\ngroove = 0.4\n", encoding="utf-8")
+    with pytest.warns(UserWarning, match="groove"):
+        opts = make_options(preset, ao_strength=1.0)
+    assert opts.thread_width == pytest.approx(0.35)

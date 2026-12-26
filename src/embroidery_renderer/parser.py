@@ -13,7 +13,6 @@ import pyembroidery
 from numpy.typing import NDArray
 from scipy.spatial import cKDTree
 
-from .colorspace import srgb_to_linear
 from .config import DEFAULT_AUTO_TRIM_MM, EmbroideryError, parse_hex_color
 
 SUPPORTED_EXTENSIONS: tuple[str, ...] = (".pes", ".dst", ".jef", ".exp", ".hus", ".sew")
@@ -201,9 +200,6 @@ CROSS_SECOND_AXIS = 0.2
 CROSS_LENGTH_MM = 0.08
 CROSS_LENGTH_FRACTION = 0.6
 
-# Giro asignado a un extremo de puntada sin puntada contigua (ver `_turn_factors`).
-FREE_END_TURN = 1.0
-
 # Paleta de alto contraste para DST/EXP (sRGB).
 DEFAULT_PALETTE: tuple[str, ...] = (
     "#1f4e9c", "#d62828", "#f2b600", "#2a9d4b", "#7b2cbf", "#f77f00",
@@ -227,11 +223,9 @@ class StitchData:
 
     p0: NDArray[np.float32]  # (N, 2) inicio de cada segmento, mm
     p1: NDArray[np.float32]  # (N, 2) final de cada segmento, mm
-    color: NDArray[np.float32]  # (N, 3) RGB lineal del hilo
     order: NDArray[np.int32]  # (N,) orden de cosido = orden de pintado
     thread_index: NDArray[np.int32]  # (N,) índice del bloque de color
     palette_srgb: NDArray[np.float32]  # (K, 3) color sRGB de cada bloque
-    turn: NDArray[np.float32]  # (N, 2) giro del hilo en el inicio y el final, en [0, 1]
 
     @property
     def count(self) -> int:
@@ -249,12 +243,15 @@ class StitchData:
         return StitchData(
             p0=self.p0[mask],
             p1=self.p1[mask],
-            color=self.color[mask],
             order=self.order[mask],
             thread_index=self.thread_index[mask],
             palette_srgb=self.palette_srgb,
-            turn=self.turn[mask],
         )
+
+    @property
+    def color(self) -> NDArray[np.float32]:
+        """Color sRGB del hilo de cada segmento, (N, 3)."""
+        return self.palette_srgb[self.thread_index]
 
     @property
     def lengths(self) -> NDArray[np.float32]:
@@ -303,26 +300,6 @@ def _resolve_palette(
             file=sys.stderr,
         )
     return np.array([source[i % len(source)] for i in range(n_blocks)], dtype=np.float32)
-
-
-def _turn_factors(
-    idx: NDArray[np.int64], p0: NDArray[np.float64], p1: NDArray[np.float64]
-) -> NDArray[np.float32]:
-    """Giro del hilo en cada extremo de cada segmento: `(1 − t_a · t_b) / 2`.
-
-    Vale 0 si el hilo sigue recto hacia la puntada contigua (pespunte, tatami) y
-    1 si invierte el sentido (satén). Un extremo sin puntada contigua (inicio,
-    corte o salto) cuenta como `FREE_END_TURN`: el hilo se hunde en la tela.
-    """
-    d = p1 - p0
-    t = d / np.maximum(np.hypot(d[:, 0], d[:, 1]), 1e-9)[:, None]
-    turn = np.full((idx.size, 2), FREE_END_TURN, np.float32)
-    if idx.size > 1:
-        contiguous = idx[1:] == idx[:-1] + 1
-        value = (0.5 * (1.0 - (t[1:] * t[:-1]).sum(axis=1))).astype(np.float32)
-        turn[:-1, 1][contiguous] = value[contiguous]
-        turn[1:, 0][contiguous] = value[contiguous]
-    return turn
 
 
 def _sample_cells(
@@ -1471,19 +1448,15 @@ def extract_stitches(
         p0 = p0 * np.array([1.0, -1.0])
         p1 = p1 * np.array([1.0, -1.0])
 
-    turn = _turn_factors(idx, p0, p1)
     thread_index = block[idx].astype(np.int32)
     n_blocks = int(block.max()) + 1
     palette = _resolve_palette(pattern, n_blocks, colors, has_color)
-    color = srgb_to_linear(palette)[thread_index]
     return StitchData(
         p0=p0.astype(np.float32),
         p1=p1.astype(np.float32),
-        color=color.astype(np.float32),
         order=np.arange(idx.size, dtype=np.int32),
         thread_index=thread_index,
         palette_srgb=palette,
-        turn=turn,
     )
 
 

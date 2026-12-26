@@ -29,7 +29,7 @@ pip install -e ".[fast]"     # numpy, Pillow, scipy, pyembroidery + numba (recom
 ```
 
 `pip install -e .` instala la versión NumPy pura y `pip install -e ".[dev]"` añade las
-herramientas de test y calibración. Requiere Python 3.10 o superior.
+herramientas de test. Requiere Python 3.10 o superior.
 
 ## Uso
 
@@ -45,9 +45,8 @@ imagen = render_file("diseno.pes", "vista.png", width=1600, bg="fabric")  # PIL.
 ```
 
 Los flags (`--width`, `--px-per-mm`, `--padding`, `--supersample`, `--thread-width`,
-`--twist-freq`, `--twist-depth`, `--groove`, `--twist-groove`, `--needle-dip`, `--palette`, `--auto-trim-mm`, `--show-travel`, `--shininess`, `--gloss`, `--ao-strength`, `--shadow-strength`,
-`--shadow-softness`, `--light-angle`, `--light-elevation`, `--bg`, `--fabric-color`, `--colors`,
-`--seed`, `--config`, `--debug-buffers`, `--timings`) están descritos en el
+`--shininess`, `--light-angle`, `--light-elevation`, `--bg`, `--fabric-color`, `--colors`, `--palette`,
+`--auto-trim-mm`, `--show-travel`, `--seed`, `--config`, `--timings`) están descritos en el
 [README en inglés](README.md#command-line) y en `embroidery-render --help`.
 
 **Vídeo.** Si la salida acaba en `.mp4`, `.webm` o `.mov`, se escribe un vídeo del diseño
@@ -67,28 +66,27 @@ contraste, se avisa por stderr y `--colors` la sustituye.
 1. **Parser:** solo hay hilo entre dos puntadas consecutivas; saltos, cortes y cambios de color no dibujan.
    Los hilos sueltos entre objetos (traslados, conectores, hilos largos sin cortar) se ocultan solo en la
    imagen: el archivo de bordado nunca se modifica y `--show-travel` los enseña.
-2. **G-buffer:** cada puntada se rasteriza en orden de cosido (color, altura, tangente, `u`, `v`,
-   cobertura e id) y se apoya sobre la altura media, aplastada, de lo que tiene debajo.
-3. **Normales:** cilindro analítico, arqueo de la puntada, gradiente Sobel del relieve y torsión.
-4. **Iluminación** en espacio lineal: Lambert envuelto y especular Kajiya-Kay de dos lóbulos.
-5. **Oclusión y sombras:** AO multiescala y autosombra del relieve.
-6. **Post:** fondo, sombra proyectada, reducción Lanczos y sRGB.
+2. **Qué se ve:** las puntadas se pintan en orden de cosido y cada una tapa a las anteriores con la
+   silueta de su hilo: dos cabos redondos retorcidos, cuyo borde se ensancha y se estrecha.
+3. **Luz:** cada píxel visible se sombrea una vez, con la redondez del cabo, la inclinación de la
+   torsión y el arco de la puntada, que sube y baja en los 2 mm de cada punto de aguja. Una sola luz,
+   casi de frente, con un término difuso y un brillo blanco.
+4. **Salida:** la imagen interna se promedia al tamaño final y se pone sobre el fondo.
 
 ## Herramientas
 
 ```bash
 python tools/compare.py referencia.png render.png --design diseno.pes -o comparison.png
-python tools/calibrate.py referencia.png diseno.pes -o presets/calibrated.toml
 python tools/benchmark.py
 pytest
 ```
 
-La calibración de los valores por defecto está en [CALIBRATION.md](CALIBRATION.md).
+Cómo se midió el modelo del hilo está en [CALIBRATION.md](CALIBRATION.md).
 
 ## Limitaciones
 
 - No se simula la tela (ni tela visible entre puntadas ni fruncido).
-- El hilo es un cilindro con torsión, no un haz de fibras.
+- El hilo son dos cabos lisos retorcidos, no un haz de fibras.
 - Vista ortográfica y una sola luz direccional.
 
 ## Licencia
@@ -111,4 +109,4 @@ El `Dockerfile` levanta el mismo servicio y lee el puerto de `$PORT`: se desplie
 
 ## Cambios
 
-Ver [CHANGELOG.md](CHANGELOG.md) (en inglés). Versión actual: **1.7.0**.
+Ver [CHANGELOG.md](CHANGELOG.md) (en inglés). Versión actual: **2.0.0**.

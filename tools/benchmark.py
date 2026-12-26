@@ -86,7 +86,7 @@ def main(argv: list[str] | None = None) -> int:
     t0 = time.perf_counter()
     stitches = extract_stitches(pattern)
     parse = time.perf_counter() - t0
-    backend = raster_backend()[1]
+    backend = raster_backend()
     print(f"puntadas visibles: {stitches.count}  |  kernel: {backend}  |  "
           f"núcleos: {os.cpu_count()}")  # fmt: skip
 

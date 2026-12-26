@@ -6,7 +6,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 **Photorealistic embroidery file renderer for Python.** Turn machine embroidery files
-(`.pes`, `.dst`, `.jef`, `.exp`, `.hus`, `.sew`) into realistic PNG previews with 3D thread shading, on CPU only.
+(`.pes`, `.dst`, `.jef`, `.exp`, `.hus`, `.sew`) into realistic PNG previews that match Wilcom's TrueView, on CPU only.
 No GPU, no OpenGL, no drivers: it runs on any server.
 
 ![The same PES file rendered by Wilcom e4 (left) and by embroidery-render (right), with a 2x detail of each below](docs/comparison-wilcom.jpg)
@@ -36,14 +36,14 @@ single command or one Python call. Typical uses:
 ## Features
 
 - Reads **PES, DST, JEF, EXP, HUS and SEW** through [pyembroidery](https://github.com/EmbroidePy/pyembroidery).
-- Physically inspired pipeline: height map, per-thread normals with twist, anisotropic
-  Kajiya-Kay specular, multi-scale ambient occlusion and height-field shadows.
-- Stitches are painted in sewing order and stack on top of each other, so overlaps look raised.
-- Lighting in linear colour space, Lanczos downsampling, 8-bit RGBA PNG output.
+- Every stitch is a **two-ply twisted thread** that arches between its needle points. Its shape,
+  twist and light were measured on Wilcom's TrueView, not tuned by eye.
+- Stitches are painted in sewing order and each one covers what lies under it.
+- Loose threads between objects (travel, connectors, uncut threads) are left out of the image.
 - Backgrounds: transparent, solid colour or procedural fabric.
-- Deterministic output: all procedural noise comes from `--seed`.
+- Deterministic output: the same stitch always looks the same, also in a crop or a video frame.
 - Stitch-out video (`.mp4`, `.webm`) at 60 to 240,000 stitches per minute.
-- Pure NumPy + SciPy. Optional `numba` kernel for the rasterizer (about 8× faster on that stage).
+- Pure NumPy + SciPy. Optional `numba` kernels give the same image much faster.
 
 ## Install
 
@@ -54,12 +54,12 @@ pip install -e ".[fast]"     # numpy, Pillow, scipy, pyembroidery + numba (recom
 ```
 
 Use `pip install -e .` for the pure NumPy version, or `pip install -e ".[dev]"` for the test
-and calibration tools. Requires Python 3.10 or newer.
+tools. Requires Python 3.10 or newer.
 
 To install a fixed release without cloning:
 
 ```bash
-pip install "embroidery-render[fast,video] @ git+https://github.com/davidmedeel/embroidery-render.git@v1.7.1"
+pip install "embroidery-render[fast,video] @ git+https://github.com/davidmedeel/embroidery-render.git@v2.0.0"
 ```
 
 ## Command line
@@ -74,22 +74,16 @@ embroidery-render design.dst preview.png --bg fabric --colors "#203a8f,#f2b600"
 | `--width` / `--px-per-mm` | Output width in px (design bounding box + padding) or a fixed scale. Default 1200 px. |
 | `--padding` | Margin in mm. |
 | `--supersample` | Internal resolution = output × N (1 to 4). |
-| `--thread-width` | Thread width in mm. |
-| `--twist-freq`, `--twist-depth` | Thread twist turns per mm and amplitude. |
-| `--groove`, `--twist-groove` | Fine thread texture: dark gap between neighbouring threads and slanted ply lines of the twist (0 to 1). Both are softer on satin. |
-| `--needle-dip` | Dark needle holes where a stitch continues straight into the next one (fills), giving the staggered fill pattern. |
-| `--shininess`, `--gloss` | Specular intensity and exponent. |
-| `--ao-strength` | Ambient occlusion strength. |
-| `--shadow-strength`, `--shadow-softness` | Self-shadowing of the relief. |
+| `--thread-width` | Thread width in mm (0.4 = 40 wt). |
+| `--shininess` | Strength of the white highlight (0 = matte). |
 | `--light-angle`, `--light-elevation` | Light azimuth and elevation in degrees. |
 | `--bg`, `--fabric-color` | `transparent`, `#RRGGBB` or `fabric`. |
 | `--colors` | Thread palette override: `"#RRGGBB,#RRGGBB,..."`. |
 | `--palette` | PES colours: `file` (RGB of the thread list, default) or `pec` (fixed Brother palette of the PEC block). |
 | `--show-travel` | Viewing mode: keep travel threads, jump tails and connectors between objects that a rendered image leaves out. |
 | `--auto-trim-mm` | Hide travel threads between objects that the file does not trim (after a tie-off, over bare fabric, path at least this long). Default 2.5; 0 disables it. |
-| `--seed` | Seed for all procedural noise. |
+| `--seed` | Seed for the fabric noise. |
 | `--config preset.toml` | Load a preset. Precedence: defaults < preset < flags. |
-| `--debug-buffers DIR` | Save height, normals, tangent, AO, shadow, diffuse and specular buffers. |
 | `--timings` | Print time per stage. |
 
 ### Video
@@ -140,25 +134,20 @@ arguments of `render_file` and the TOML presets are all derived from it.
    colour changes draw no thread, and loose threads between objects are hidden: travel after a
    tie-off, connectors, and long threads the file never trims. Only the image changes. The
    embroidery file is never written, and `--show-travel` draws every stitch in it.
-2. **G-buffer.** Each stitch is rasterized in sewing order into colour, height, tangent, `u`
-   (distance along the stitch), `v` (distance across the thread), coverage and stitch id. A new
-   stitch rests on the compressed mean height of what lies under it.
-3. **Normals.** Analytic cylinder normal, the arch of the stitch between its two needle points,
-   the Sobel gradient of the relief, and a twist rotation around the thread axis. A cavity term
-   darkens the gap between neighbouring threads, the ply lines of the twist and the needle
-   holes of fills.
-4. **Lighting.** Wrapped Lambert diffuse plus a two-lobe Kajiya-Kay specular, so satin columns
-   change brightness with their angle to the light.
-5. **Occlusion and shadows.** Multi-scale AO from the height field, darkening at needle points,
-   and ray-marched self-shadowing.
-6. **Post.** Highlight shoulder (bright threads roll off smoothly instead of clipping to flat
-   white), background, drop shadow, Lanczos downsample, sRGB encode.
+2. **Visibility.** Stitches are painted in sewing order. Each one covers the previous ones with
+   the outline of its thread: two round plies twisted around each other, so the edge widens and
+   narrows along the stitch. Only the number of the visible stitch is stored for each pixel.
+3. **Light.** Each visible pixel is shaded once: the roundness of its ply, the slant of the twist and
+   the arch of the stitch, which rises and falls within 2 mm of each needle point. One light, almost
+   frontal, with a diffuse term and a white highlight. Satin columns change brightness with their
+   angle, and a fill with the direction in which it is sewn.
+4. **Output.** The internal image is averaged down to the final size and placed on the background.
 
 ## Performance
 
 `python tools/benchmark.py` renders a synthetic 25,000-stitch design at `--width 1200
---supersample 2`. On the development machine it takes 4.7 s with `numba` (also when limited to
-4 threads) and 13 s with the pure NumPy kernel.
+--supersample 2`. On the development machine it takes 2.6 s with `numba`; drawing is 0.5 s of that, and
+the rest is finding the loose threads to hide.
 
 ## HTTP API
 
@@ -180,25 +169,24 @@ demo runs in the browser.
 
 ## Changelog
 
-See [CHANGELOG.md](CHANGELOG.md). Current version: **1.7.0**.
+See [CHANGELOG.md](CHANGELOG.md). Current version: **2.0.0**.
 
 ## Tools
 
 ```bash
 python tools/compare.py reference.png render.png --design design.pes -o comparison.png
-python tools/calibrate.py reference.png design.pes -o presets/calibrated.toml
 python tools/benchmark.py
 pytest
 ```
 
 `compare.py` aligns a render with a reference image and reports luminance SSIM, ΔE2000,
-high-frequency energy and the luminance histogram. `calibrate.py` fits the shading parameters to
-a reference image. See [CALIBRATION.md](CALIBRATION.md) for how the defaults were obtained.
+high-frequency energy and the luminance histogram. See [CALIBRATION.md](CALIBRATION.md) for how
+the thread model was measured.
 
 ## Limitations
 
 - The fabric is not simulated: no fabric showing between stitches and no puckering.
-- A thread is a twisted cylinder, not a bundle of fibres.
+- A thread is two smooth twisted plies, not a bundle of fibres.
 - Orthographic view and one directional light.
 
 ## License

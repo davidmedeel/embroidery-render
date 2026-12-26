@@ -107,7 +107,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     if show_timings:
-        print(f"kernel de rasterizado: {raster_backend()[1]}", file=sys.stderr)
+        print(f"kernel de rasterizado: {raster_backend()}", file=sys.stderr)
         for name, seconds in timings.items():
             print(f"  {name:<12} {seconds:7.3f} s", file=sys.stderr)
     return 0

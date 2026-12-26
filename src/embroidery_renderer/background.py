@@ -8,27 +8,26 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy import ndimage
 
-from .colorspace import srgb_to_linear
 from .config import RenderOptions, parse_hex_color
 
 FloatArray = NDArray[np.float32]
 
 # Tela procedural: paso de la trama (mm) y contrastes (bajos a propósito).
 FABRIC_PITCH_MM = 0.55
-FABRIC_WEAVE_CONTRAST = 0.10
-FABRIC_NOISE_CONTRAST = 0.05
+FABRIC_WEAVE_CONTRAST = 0.045
+FABRIC_NOISE_CONTRAST = 0.022
 FABRIC_NOISE_SCALE_MM = 0.25
 
 
 def make_background(
     shape: tuple[int, int], px_per_mm: float, opts: RenderOptions, rng: np.random.Generator
 ) -> FloatArray | None:
-    """Devuelve el fondo en RGB lineal `(H, W, 3)` o `None` si es transparente."""
+    """Devuelve el fondo en sRGB `(H, W, 3)` o `None` si es transparente."""
     if opts.bg == "transparent":
         return None
     h, w = shape
     if opts.bg != "fabric":
-        rgb = srgb_to_linear(np.array(parse_hex_color(opts.bg), np.float32))
+        rgb = np.array(parse_hex_color(opts.bg), np.float32)
         return np.broadcast_to(rgb, (h, w, 3)).astype(np.float32)
     return _fabric(shape, px_per_mm, opts, rng)
 
@@ -42,7 +41,7 @@ def _fabric(
     `1 + c_t · trama + c_r · ruido`, con ambos contrastes bajos.
     """
     h, w = shape
-    base = srgb_to_linear(np.array(parse_hex_color(opts.fabric_color), np.float32))
+    base = np.array(parse_hex_color(opts.fabric_color), np.float32)
     k = np.float32(2.0 * math.pi / (FABRIC_PITCH_MM * px_per_mm))
     x = np.arange(w, dtype=np.float32)[None, :] * k
     y = np.arange(h, dtype=np.float32)[:, None] * k

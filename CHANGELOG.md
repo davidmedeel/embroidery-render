@@ -6,6 +6,33 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-26
+
+The shading engine is new. The thread is no longer tuned by eye: its shape, twist, arch and light were
+measured on Wilcom's TrueView with sample stitches made for the purpose
+(see [CALIBRATION.md](CALIBRATION.md)).
+
+### Changed
+
+- Each stitch is a two-ply twisted thread that arches within 2 mm of its needle points. On a design
+  that was not used for the measurements, the mean difference in tone with Wilcom's own image goes from
+  8.4 to 1.8 levels out of 255.
+- Fills change brightness with the direction in which they are sewn, as in Wilcom.
+- Stitches cover each other with the outline of the thread. There are no height map, shadows or
+  ambient occlusion any more: TrueView has none.
+- Drawing a 50,000-stitch design at 300 dpi (2603 × 2256 px) takes about 1.1 s with `numba`.
+- `raster_backend()` returns only the name of the backend (`numba` or `numpy`).
+- `StitchData.color` is sRGB and is derived from the palette.
+
+### Removed
+
+- Options of the previous model: `twist_freq`, `twist_depth`, `packing`, `groove`, `twist_groove`,
+  `needle_dip`, `fill_bead`, `gloss`, `spec_*`, `ambient`, `diffuse`, `wrap`, `ao_strength`, `shadow_*`,
+  `drop_shadow`, `loft*`, `relief_strength`, `debug_buffers` and others. Presets and calls that still use
+  them keep working: the option is ignored with a warning.
+- `render_with_gbuffer`, the `shading`, `lighting_fx` and `colorspace` modules, `tools/calibrate.py` and
+  `presets/calibrated.toml`.
+
 ## [1.7.1] - 2026-12-24
 
 ### Fixed

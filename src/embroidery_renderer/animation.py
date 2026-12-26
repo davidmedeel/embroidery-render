@@ -7,11 +7,10 @@ un render fotorrealista por *fase* y se interpola entre fases píxel a píxel:
    largas se dividen hasta tener unas `keyframes` en total (así el refuerzo de un relleno
    se ve antes que la capa de arriba).
 2. Cada fase se renderiza con las puntadas cosidas hasta su final y el mismo encuadre que
-   el diseño completo. El ruido del hilo depende de la puntada y de la posición, no del
-   resto del render, de modo que cada fase coincide con la imagen final donde ya no cambia.
+   el diseño completo. El aspecto de una puntada no depende de las demás, de modo que cada
+   fase coincide con la imagen final donde ya no cambia.
 3. Cada píxel que cambia respecto a la fase anterior recibe el número de la puntada que lo
-   descubre: la última puntada de la fase visible en ese píxel (el `stitch_id` del G-buffer)
-   o, para sombras y oclusión alrededor, la del píxel cosido más cercano.
+   descubre: la última puntada de la fase visible en ese píxel.
 
 El resultado es una lista de cambios `(píxel, puntada, color)` ordenada por puntada: el
 fotograma con `n` puntadas cosidas es el fondo más los cambios con `puntada < n`. Para
@@ -27,12 +26,11 @@ from pathlib import Path
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy import ndimage
 
 from .config import EmbroideryError, RenderOptions, parse_hex_color
 from .geometry import RasterCanvas, compute_transform
 from .parser import StitchData
-from .renderer import FRAME_MARGIN_MM, shade_gbuffer
+from .renderer import compose
 
 # Fondo del vídeo (gris neutro, como el del simulador de Wilcom).
 VIDEO_BG = "#D6D6D6"
@@ -45,10 +43,8 @@ DEFAULT_FPS = 30
 DEFAULT_KEYFRAMES = 48
 # Diferencia mínima (0-255, en cualquier canal) para guardar un cambio de píxel.
 CHANGE_THRESHOLD = 2
-# Alcance (mm) de las sombras y la oclusión de una puntada: tamaño extra de cada ventana.
-INFLUENCE_MM = FRAME_MARGIN_MM
-# Píxeles de salida que se sombrean de más alrededor de cada ventana y se descartan.
-GUARD_PX = 12
+# Margen (mm) de la ventana que se vuelve a pintar en cada fase: más que medio hilo.
+WINDOW_MARGIN_MM = 0.5
 # Segundos que se mantiene el último fotograma al final del vídeo.
 DEFAULT_HOLD_S = 2.0
 # Duración máxima por defecto de un vídeo exportado, en segundos.
@@ -161,13 +157,6 @@ def keyframe_ends(thread_index: NDArray[np.int32], target: int) -> NDArray[np.in
     return np.asarray(ends, np.int32)
 
 
-def _top_ids(stitch_id: NDArray[np.int32], ss: int, shape: tuple[int, int]) -> NDArray[np.int32]:
-    """Última puntada visible en cada píxel de salida (máximo de sus subpíxeles)."""
-    h, w = shape
-    ids = stitch_id[: h * ss, : w * ss].reshape(h, ss, w, ss)
-    return ids.max(axis=(1, 3)).astype(np.int32)
-
-
 def build_animation(
     stitches: StitchData,
     options: RenderOptions,
@@ -176,11 +165,11 @@ def build_animation(
 ) -> Animation:
     """Renderiza las fases del cosido y calcula la lista de cambios de píxel.
 
-    Cada fase se renderiza solo en la ventana que pueden cambiar sus puntadas (su caja más
-    `INFLUENCE_MM` de sombras y oclusión), a la escala y sobre la rejilla de píxeles de la
-    imagen completa; la última fase es la imagen completa, así que el fotograma final es
-    exactamente el render fijo. `options.bg` transparente o tela se sustituye por el gris
-    del vídeo. `progress(i, total)` se llama antes de cada fase y al terminar.
+    Cada fase se renderiza solo en la ventana que pueden cambiar sus puntadas, a la escala y
+    sobre la rejilla de píxeles de la imagen completa; la última fase es la imagen completa,
+    así que el fotograma final es exactamente el render fijo. `options.bg` transparente o tela
+    se sustituye por el gris del vídeo. `progress(i, total)` se llama antes de cada fase y al
+    terminar.
     """
     options.validate()
     if stitches.count == 0:
@@ -196,53 +185,36 @@ def build_animation(
     lo = np.minimum(stitches.p0, stitches.p1)
     hi = np.maximum(stitches.p0, stitches.p1)
     ends = keyframe_ends(stitches.thread_index, keyframes)
-    index = np.arange(n)
     shown = np.empty((height, width, 3), np.uint8)
     shown[:] = bg
     pixels: list[NDArray[np.int32]] = []
     reveals: list[NDArray[np.int32]] = []
     colors: list[NDArray[np.uint8]] = []
     start = 0
-    canvas = RasterCanvas(tf, opts)
+    canvas = RasterCanvas(stitches, tf, opts)
     for i, end in enumerate(ends.tolist()):
         if progress is not None:
             progress(i, len(ends))
         # Solo se pintan las puntadas nuevas: el lienzo conserva lo ya cosido.
-        canvas.draw(stitches.select((index >= start) & (index < end)), first_id=start)
+        canvas.draw(start, end)
         if i == len(ends) - 1:
             last = True
             x0, y0, x1, y1 = 0, 0, width, height
-            gx0, gy0, gx1, gy1 = x0, y0, x1, y1
         else:
             last = False
-            m = INFLUENCE_MM
+            m = WINDOW_MARGIN_MM + opts.thread_width
             seg_lo = lo[start:end].min(axis=0) - m
             seg_hi = hi[start:end].max(axis=0) + m
             x0 = int(np.clip(math.floor(seg_lo[0] * ppm + ox), 0, width - 1))
             y0 = int(np.clip(math.floor(seg_lo[1] * ppm + oy), 0, height - 1))
             x1 = int(np.clip(math.ceil(seg_hi[0] * ppm + ox), x0 + 1, width))
             y1 = int(np.clip(math.ceil(seg_hi[1] * ppm + oy), y0 + 1, height))
-            # Margen que se sombrea y se descarta: filtros y desenfoques del borde.
-            g = GUARD_PX
-            gx0, gy0 = max(x0 - g, 0), max(y0 - g, 0)
-            gx1, gy1 = min(x1 + g, width), min(y1 + g, height)
-        gb = canvas.gbuffer(slice(gy0 * ss, gy1 * ss), slice(gx0 * ss, gx1 * ss))
-        image = shade_gbuffer(gb, stitches, opts, (gx1 - gx0, gy1 - gy0))
-        crop = np.asarray(image.convert("RGB"))
-        local = _top_ids(gb.stitch_id, ss, (crop.shape[0], crop.shape[1]))
         win = (slice(y0, y1), slice(x0, x1))
-        inner = (slice(y0 - gy0, y1 - gy0), slice(x0 - gx0, x1 - gx0))
-        cur = crop[inner]
-        top = local[inner]
+        cur = np.asarray(compose(canvas.shade(x0, y0, x1, y1), opts, ppm).convert("RGB"))
+        top = canvas.top_ids(x0, y0, x1, y1)
         diff = np.abs(cur.astype(np.int16) - shown[win].astype(np.int16)).max(axis=2)
         changed = diff > (0 if last else CHANGE_THRESHOLD)
-        own = top >= start
-        reveal = np.where(own, top, end - 1).astype(np.int32)
-        borrowed = changed & ~own
-        if borrowed.any() and own.any():
-            # Sombras, oclusión y bordes suavizados: los descubre el píxel cosido más cercano.
-            near = ndimage.distance_transform_edt(~own, return_distances=False, return_indices=True)
-            reveal[borrowed] = top[near[0][borrowed], near[1][borrowed]]
+        reveal = np.where(top >= start, top, end - 1).astype(np.int32)
         ys, xs = np.nonzero(changed)
         rv = reveal[ys, xs]
         sort = np.argsort(rv, kind="stable")
